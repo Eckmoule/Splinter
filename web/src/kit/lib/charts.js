@@ -447,3 +447,30 @@ export function thresholdBarOption(t, { labels, values, limit, format = num, tit
     ],
   }
 }
+
+/** Barres groupées par catégorie (ex. prévu / réalisé par semaine). `series` : [{ name, values, color? }]. */
+export function groupedBarOption(t, { labels, series, format = num, title = (l) => l }) {
+  return {
+    ...base(t),
+    tooltip: {
+      ...tooltipBox(t),
+      trigger: 'axis',
+      axisPointer: { type: 'shadow', shadowStyle: { color: t.grid, opacity: 0.4 } },
+      formatter: (items) =>
+        `<div style="margin-bottom:4px;color:${t.ink2}">${title(items[0].name)}</div>` +
+        items.map((i) => row(i.color, i.seriesName, i.value == null ? '–' : format(i.value))).join(''),
+    },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: t.axis } },
+      axisTick: { show: false },
+      axisLabel: { color: t.muted },
+    },
+    yAxis: valueAxis(t, { formatter: (v) => format(v) }),
+    series: series.map((s, i) => {
+      const color = s.color ?? t.series[i % t.series.length]
+      return { name: s.name, type: 'bar', barMaxWidth: 20, barGap: '15%', color, data: s.values, itemStyle: { borderRadius: [3, 3, 0, 0] } }
+    }),
+  }
+}

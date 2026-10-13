@@ -101,6 +101,10 @@ Pages (indicateurs calculés dans `splinter/api/metrics.py`) :
   HRV, FC repos, sommeil, intensité) ; Forme / Fatigue / Fraîcheur calculées depuis une charge TRIMP
   (FC seconde par seconde) sur tout l'historique ; récupération sur 90 jours ; sur 3, 6 ou 12 mois :
   répartition de l'intensité, régularité, montée en charge, types de séances.
+- **Plan** — le plan d'entraînement déposé en JSON dans `Data/SplinterDrive/plan_entrainement/`
+  (via Google Drive, par exemple préparé avec Claude), confronté aux sorties faites : compte à
+  rebours, séances de chaque semaine associées aux sorties par type (sortie longue, seuil, endurance),
+  temps prévu / couru, règles d'adaptation du plan évaluées sur les dernières données santé.
 
 ## Synchro automatique chaque soir
 

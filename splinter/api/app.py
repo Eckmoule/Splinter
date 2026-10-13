@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from splinter import sync_state
-from splinter.api import metrics
+from splinter.api import metrics, plan
 from splinter.config import DB_PATH, REPO_DIR
 
 WEB_DIST = REPO_DIR / "web" / "dist"
@@ -32,6 +32,12 @@ def progression() -> dict:
 def training(months: int = Query(3, ge=1, le=24)) -> dict:
     """Page Entraînement : résumé, charge (Forme / Fatigue / Fraîcheur), récupération, tendances."""
     return metrics.training(DB_PATH, months)
+
+
+@app.get("/api/plan")
+def training_plan() -> dict:
+    """Page Plan : plan d'entraînement déposé sur le Drive, confronté aux sorties faites."""
+    return plan.plan(DB_PATH)
 
 
 # --- synchro Garmin depuis le dashboard ----------------------------------------------------------

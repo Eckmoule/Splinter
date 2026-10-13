@@ -3,12 +3,14 @@
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import SyncStatus from './components/SyncStatus.vue'
 import NavMenu from './kit/components/NavMenu.vue'
+import Plan from './views/Plan.vue'
 import Progression from './views/Progression.vue'
 import Training from './views/Training.vue'
 
 const routes = [
   { path: '/', label: 'Progression', component: Progression },
   { path: '/entrainement', label: 'Entraînement', component: Training },
+  { path: '/plan', label: 'Plan', component: Plan },
 ]
 
 const hash = () => window.location.hash.replace(/^#/, '') || '/'

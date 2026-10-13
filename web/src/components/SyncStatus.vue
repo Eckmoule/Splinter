@@ -74,9 +74,11 @@ const detail = computed(() => {
     <template v-if="status">
       <span class="state" :class="{ bad: failed }" aria-live="polite">
         <i :class="status.running ? 'spin' : failed ? 'ko' : 'ok'" />
-        <template v-if="status.running">Mise à jour…</template>
-        <template v-else-if="failed">Échec de la mise à jour</template>
-        <template v-else>Données {{ when(status.last_ok) }}</template>
+        <span class="txt">
+          <template v-if="status.running">Mise à jour…</template>
+          <template v-else-if="failed">Échec de la mise à jour</template>
+          <template v-else>Données {{ when(status.last_ok) }}</template>
+        </span>
       </span>
       <button type="button" class="btn" :disabled="status.running" aria-label="Mettre à jour les données" @click="start">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" :class="{ rotating: status.running }">
@@ -106,7 +108,8 @@ const detail = computed(() => {
 .btn:disabled { opacity: 0.6; cursor: progress; }
 .rotating { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* petit écran : pastille et icône seules (détail au survol / appui long) */
 @media (max-width: 560px) {
-  .label { display: none; }
+  .label, .txt { display: none; }
 }
 </style>
