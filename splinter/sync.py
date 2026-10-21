@@ -15,7 +15,7 @@ from datetime import date
 
 from garminconnect import GarminConnectAuthenticationError
 
-from splinter import activities, export, fit_analysis, health
+from splinter import activities, export, fit_analysis, health, weather
 from splinter.sync_state import AlreadyRunning, sync_run
 from splinter.config import DB_PATH
 from splinter.garmin_client import connect, open_db
@@ -60,6 +60,7 @@ def _sync(args) -> None:
         if not args.no_fit:
             activities.download_fits(api, db)
         fit_analysis.process(db)
+        weather.sync_weather(api, db)
 
         if not args.no_health:
             health.sync_health(api, db, args.since or _default_since(db))

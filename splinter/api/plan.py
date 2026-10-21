@@ -29,7 +29,8 @@ LOAD_RATIO_MAX = 1.3
 
 
 def _plan_file():
-    """Le plan le plus récemment mis à jour parmi ceux dont l'objectif n'est pas encore passé."""
+    """Parmi les plans dont l'objectif n'est pas encore passé : le plus récent selon « mis_a_jour »,
+    puis le numéro de « version », puis la date de modification du fichier."""
     plans = []
     for path in sorted(PLAN_DIR.glob("*.json")):
         try:
@@ -37,10 +38,12 @@ def _plan_file():
         except (OSError, ValueError):
             continue
         goal = (data.get("objectif") or {}).get("date") or "9999"
-        plans.append((goal >= date.today().isoformat(), data.get("mis_a_jour") or "", path.name, data))
+        version = data.get("version") if isinstance(data.get("version"), (int, float)) else 0
+        plans.append(((goal >= date.today().isoformat(), data.get("mis_a_jour") or "", version,
+                       path.stat().st_mtime), path.name, data))
     if not plans:
         return None, None
-    _, _, name, data = max(plans)
+    _, name, data = max(plans, key=lambda p: p[0])
     return name, data
 
 

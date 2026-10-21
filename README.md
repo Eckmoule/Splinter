@@ -14,6 +14,7 @@ Sport/
 │       ├── activities.py     # synchro des activités et fichiers .fit
 │       ├── health.py         # synchro des données santé quotidiennes
 │       ├── fit_analysis.py   # analyse seconde par seconde des .fit (km, dérive)
+│       ├── weather.py        # météo des sorties (relevé Garmin au départ)
 │       ├── export.py         # export course à pied lisible par Claude
 │       ├── api/              # API locale FastAPI du dashboard (lit garmin.db)
 │       ├── dashboard.py      # lance le dashboard (compile web/ au besoin)
@@ -59,6 +60,7 @@ Options :
 | `daily_health` | une ligne par jour : pas, FC repos, stress, Body Battery, sommeil, HRV, disposition à l'entraînement, charge aiguë/chronique, VO2max, poids |
 | `run_km` | une ligne par kilomètre de chaque sortie course, calculée depuis les .fit |
 | `run_laps` | une ligne par tour enregistré par la montre (auto au km, étape de séance, manuel), depuis les .fit |
+| `activity_weather` | météo au départ de chaque sortie (station la plus proche, relevé Garmin) |
 | `run_fit_metrics` | par sortie : FC et allure par moitié, découplage, FC à allure fixe, efficacité, charge TRIMP |
 | `health_raw` | réponses brutes de l'API santé (par jour et par type), source de `daily_health` |
 
@@ -69,7 +71,10 @@ compacts sur la course à pied : `LISEZMOI.md`, `courses.csv`, `tours.csv` (tous
 l'historique), `semaines.csv`, `sante_quotidienne.csv`, et `sorties_recentes/` (un point toutes
 les 10 s pour les 10 dernières sorties, les plus anciennes sont supprimées à chaque export).
 Ce dossier est synchronisé par Google Drive pour ordinateur, ce qui permet d'en discuter avec
-Claude depuis le téléphone. Lancement seul :
+Claude depuis le téléphone. Le plan d'entraînement est déposé à la main dans
+`plan_entrainement/` (non généré) ; les anciennes versions rangées dans `plan_entrainement/archives/`
+sont supprimées 14 jours après y être apparues (date de première apparition suivie dans
+`Data/logs/archives_plan.json`). Lancement seul :
 
 ```
 .\.venv\Scripts\python -m splinter.export

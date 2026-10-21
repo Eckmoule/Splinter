@@ -21,11 +21,15 @@ from pathlib import Path
 from splinter.config import EXPORT_DIR, FIT_DIR
 from splinter.fit_analysis import FIXED_PACE_BAND, MOVING_SPEED, read_fit
 from splinter.garmin_client import open_db
+from splinter.sync_state import LOG_DIR
+from splinter.weather import parse as parse_weather
 
 RECENT_RUNS = 10          # sorties détaillées dans sorties_recentes/ (rotation à chaque export)
 DETAIL_STEP_S = 10        # un point toutes les 10 s dans le détail
 RECENT_DIR = "sorties_recentes"
 OBSOLETE_FILES = ["courses_km.csv"]  # anciens fichiers d'export, supprimés du dossier
+PLAN_DIR = "plan_entrainement"
+PLAN_ARCHIVE_DAYS = 14    # anciennes versions du plan supprimées 14 jours après leur arrivée dans archives/
 MAX_FLAT_GAIN_PER_KM = 10  # m de D+ par km au-delà desquels le découplage n'est pas exporté
 
 # Terrain d'après le D+ enregistré (m par km). Le type Garmin (course / trail) ne reflète que
@@ -144,6 +148,11 @@ def _load(db: sqlite3.Connection):
     zones = json.loads(zones_row[0]) if zones_row else []
     fit_metrics = {r["activity_id"]: dict(r) for r in db.execute("SELECT * FROM run_fit_metrics")}
     laps = [dict(r) for r in db.execute("SELECT * FROM run_laps ORDER BY activity_id, lap")]
+    has_weather = db.execute("SELECT 1 FROM sqlite_master WHERE name='activity_weather'").fetchone()
+    weather = {r[0]: parse_weather(r[1]) for r in db.execute("SELECT activity_id, raw_json FROM activity_weather")} \
+        if has_weather else {}
+    for _, a in runs:
+        a["_weather"] = weather.get(a["activityId"], {})
     return runs, health, zones, fit_metrics, laps
 
 
@@ -188,8 +197,13 @@ COURSES_COLUMNS = [
     ("meilleur_1km", "meilleur kilomètre de la sortie h:mm:ss"),
     ("meilleur_5km", "meilleurs 5 km de la sortie"),
     ("meilleur_10km", "meilleurs 10 km de la sortie"),
-    ("temp_min_c", "température min mesurée par la montre (°C, influencée par le corps)"),
+    ("temp_min_c", "température min mesurée par la montre (°C, au poignet : surestime l'air)"),
     ("temp_max_c", "température max mesurée par la montre"),
+    ("meteo_temp_c", "météo au départ : température de l'air (°C), station la plus proche (relevé Garmin)"),
+    ("meteo_ressenti_c", "météo au départ : température ressentie (°C)"),
+    ("meteo_humidite_pct", "météo au départ : humidité relative (%)"),
+    ("meteo_vent_kmh", "météo au départ : vent moyen (km/h)"),
+    ("meteo_conditions", "météo au départ : conditions (beau temps, nuageux, pluie, brouillard...)"),
     ("vo2max", "VO2max estimée après la séance"),
     ("body_battery_delta", "variation de Body Battery pendant la séance"),
     ("lieu", "lieu de départ"),
@@ -245,6 +259,11 @@ def _course_row(start_time: str, a: dict, health: dict, fm: dict) -> list:
         _hms(a.get("fastestSplit_10000")),
         _r(a.get("minTemperature"), 0),
         _r(a.get("maxTemperature"), 0),
+        _r(a["_weather"].get("temp_c"), 0),
+        _r(a["_weather"].get("feels_c"), 0),
+        a["_weather"].get("humidity_pct") if a["_weather"].get("humidity_pct") is not None else "",
+        a["_weather"].get("wind_kmh") if a["_weather"].get("wind_kmh") is not None else "",
+        a["_weather"].get("conditions") or "",
         _r(a.get("vO2MaxValue"), 0),
         a.get("differenceBodyBattery") if a.get("differenceBodyBattery") is not None else "",
         a.get("locationName") or "",
@@ -383,6 +402,7 @@ SEMAINES_COLUMNS = [
     ("disposition_moy", "disposition à l'entraînement moyenne (montres récentes : voir Limites)"),
     ("ratio_charge_fin", "ratio charge aiguë/chronique Garmin en fin de semaine (optimal ~0.8-1.3)"),
     ("statut_fin", "statut d'entraînement Garmin en fin de semaine"),
+    ("meteo_temp_moy_c", "température moyenne de l'air au départ des sorties de la semaine (°C, météo Garmin)"),
 ]
 
 
@@ -433,6 +453,7 @@ def _semaines(runs, health) -> list[list]:
             _avg([h["readiness"] for h in ds], 0),
             last.get("acwr", ""),
             _status(last.get("training_status")),
+            _avg([a["_weather"].get("temp_c") for a in rs], 0),
         ])
     return rows
 
@@ -623,14 +644,16 @@ fichier). `semaines.csv` agrège `courses.csv` et `sante_quotidienne.csv` par se
   partielles et des sorties ont pu être enregistrées avec une ancienne montre, sans charge
   d'entraînement ni zones fiables. Les FC repos aberrantes (> 1,5 x la médiane) ont été retirées.
 - Les meilleurs temps sont des segments à l'intérieur de sorties, pas forcément des courses officielles.
-- La température vient du capteur de la montre, au poignet : elle surestime la température de l'air.
+- Météo (`meteo_*` dans `courses.csv`) : relevé de la station la plus proche à l'heure du départ,
+  fourni par Garmin ; sur une sortie longue, la température peut évoluer ensuite. `temp_min_c` /
+  `temp_max_c` viennent du capteur de la montre, au poignet : ils surestiment la température de l'air.
 - `hrv_nuit_precedente`, `score_sommeil_veille` et `disposition_matin` dans `courses.csv`
   correspondent à la nuit / au matin du jour de la sortie.
 - Le découplage et la dérive cardiaque ne sont interprétables que sur des sorties à allure
   régulière : un fractionné ou un parcours vallonné fausse la comparaison des deux moitiés.
   La FC à allure fixe est le meilleur indicateur pour suivre la progression aérobie dans le temps.
-- La chaleur fait monter la FC et le découplage : comparer de préférence des périodes de météo
-  proche (températures dans `temp_min_c` / `temp_max_c`, imprécises car mesurées au poignet).
+- La chaleur fait monter la FC et le découplage : comparer de préférence des sorties à température
+  proche (`meteo_temp_c`, `meteo_ressenti_c` et `meteo_humidite_pct` dans `courses.csv`).
 - La FC vient du capteur optique au poignet (sauf ceinture) : quelques valeurs aberrantes sont
   possibles, surtout dans les premières minutes.
 
@@ -656,6 +679,35 @@ fichier). `semaines.csv` agrège `courses.csv` et `sante_quotidienne.csv` par se
 """
 
 
+def purge_plan_archives(out_dir: Path = EXPORT_DIR, today: date | None = None) -> list[str]:
+    """Supprime les anciennes versions du plan rangées dans plan_entrainement/archives (quelle que soit
+    la casse du dossier) PLAN_ARCHIVE_DAYS jours après leur arrivée. La date des fichiers ne convient pas
+    (un déplacement la conserve) : le jour où chaque fichier est vu pour la première fois est mémorisé
+    dans Data/logs/archives_plan.json. Sur le Drive, les fichiers supprimés passent par la corbeille."""
+    today = today or date.today()
+    folders = [d for d in (out_dir / PLAN_DIR).glob("*") if d.is_dir() and d.name.lower() == "archives"]
+    seen_file = LOG_DIR / "archives_plan.json"
+    try:
+        seen = json.loads(seen_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    present, removed = {}, []
+    for folder in folders:
+        for f in folder.iterdir():
+            if not f.is_file() or f.name.startswith("."):
+                continue
+            key = f"{folder.name}/{f.name}"
+            first = seen.get(key, today.isoformat())
+            if (today - date.fromisoformat(first)).days >= PLAN_ARCHIVE_DAYS:
+                f.unlink()
+                removed.append(f.name)
+            else:
+                present[key] = first
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    seen_file.write_text(json.dumps(present, ensure_ascii=False, indent=1), encoding="utf-8")
+    return removed
+
+
 def export(out_dir: Path = EXPORT_DIR) -> None:
     db = open_db()
     try:
@@ -674,6 +726,8 @@ def export(out_dir: Path = EXPORT_DIR) -> None:
     recent = _export_recent(out_dir, runs)
     for name in OBSOLETE_FILES:
         (out_dir / name).unlink(missing_ok=True)
+    for name in purge_plan_archives(out_dir):
+        print(f"  archive du plan supprimée (plus de {PLAN_ARCHIVE_DAYS} jours) : {name}")
     semaines = _semaines(runs, health)
     _write_csv(out_dir / "semaines.csv", [c for c, _ in SEMAINES_COLUMNS], semaines)
     _write_csv(out_dir / "sante_quotidienne.csv", [c for c, _ in SANTE_COLUMNS], _sante(health))
