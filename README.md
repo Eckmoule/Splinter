@@ -111,20 +111,21 @@ Pages (indicateurs calculés dans `splinter/api/metrics.py`) :
   rebours, séances de chaque semaine associées aux sorties par type (sortie longue, seuil, endurance),
   temps prévu / couru, règles d'adaptation du plan évaluées sur les dernières données santé.
 
-## Synchro automatique chaque soir
+## Synchro automatique
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\planifier_synchro.ps1 -Heure 22:00
 ```
 
 Crée une tâche Windows « Splinter - synchro Garmin » qui lance `splinter.nightly`, sans fenêtre :
-- chaque soir à l'heure choisie, en réveillant le PC s'il est en veille ;
-- à chaque sortie de veille (si le minuteur réveille le PC en retard, Windows ne rattraperait la
-  tâche qu'après ~10 min, alors que le PC se rendort au bout de 2 min) ;
-- au prochain démarrage si le PC était éteint.
+- à l'ouverture de session (après un démarrage du PC) ;
+- à chaque sortie de veille ;
+- chaque soir à l'heure choisie, si le PC est allumé à ce moment-là.
 
-Une seule synchro tourne à la fois (verrou `Data/logs/sync.lock`, quel que soit le lanceur) ; le
-résultat de la dernière est gardé dans `Data/logs/derniere_synchro.json`. La synchro est ignorée si la dernière réussie date de moins de 6 h (`-IntervalleMin`). Le PC
+Par défaut la tâche ne réveille pas le PC : les données sont à jour dès qu'il est utilisé. L'option
+`-Reveil` fait sortir le PC de veille pour la synchro du soir.
+
+La synchro est ignorée si la dernière réussie date de moins de 6 h (`-IntervalleMin`). Le PC
 reste éveillé pendant la synchro puis 3 min pour laisser Google Drive envoyer l'export.
 Journal : `Data/logs/sync.log` (source du réveil, nouvelles sorties et nuits récupérées, dates
 les plus récentes exportées). Si les jetons Garmin expirent, la tâche échoue (voir le journal) :

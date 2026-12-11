@@ -23,6 +23,7 @@ const STATUS = {
   raccourcie: { label: 'Raccourcie', color: 'var(--warn)' },
   manqué: { label: 'Manquée', color: 'var(--bad)' },
   'à faire': { label: 'À faire', color: 'var(--ink-muted)' },
+  'non faite': { label: 'Non faite (optionnelle)', color: 'var(--ink-muted)' },
 }
 const SIGNAL = { ok: 'var(--good)', attention: 'var(--warn)', alerte: 'var(--bad)' }
 
@@ -45,7 +46,17 @@ const day = (iso) => {
   const d = new Date(`${iso}T12:00:00`)
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`
 }
-const minutes = (m) => (m == null ? '–' : duration(m * 60))
+const minutes = (m) => {
+  if (Array.isArray(m)) return m[0] === m[1] ? minutes(m[0]) : `${minutes(m[0])} à ${minutes(m[1])}`
+  return m == null ? '–' : duration(m * 60)
+}
+/** Nombre ou fourchette [min, max] du plan -> « 140 » ou « 140-146 » */
+const span = (v, d = 0) => (Array.isArray(v) ? (v[0] === v[1] ? num(v[0], d) : `${num(v[0], d)}-${num(v[1], d)}`) : num(v, d))
+/** Clé du plan -> libellé : « alerte_premiere_heure » -> « Alerte premiere heure » */
+const label = (k) => cap(k.replaceAll('_', ' '))
+/** Valeur quelconque du plan -> texte (fourchettes, listes, nombres) */
+const text = (v) =>
+  Array.isArray(v) && v.every((x) => typeof x === 'number') ? span(v, 1) : Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? num(v, 1) : String(v)
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '')
 const plan = computed(() => data.value?.plan)
 const weeks = computed(() => data.value?.weeks ?? [])
@@ -55,6 +66,18 @@ const nextEvent = computed(() => (plan.value?.evenements ?? []).find((e) => e.da
 const eventsIn = (w) => (plan.value?.evenements ?? []).filter((e) => e.date >= w.debut && e.date <= w.fin)
 const sessionById = (w, id) => w.seances.find((s) => s.id === id)
 const doneCount = (w) => w.seances.filter((s) => s.run).length
+const required = (w) => w.seances.filter((s) => !s.optionnelle).length
+/** Cible FC endurance du plan ([min, max] ou plafond seul), pour les séances d'endurance et sorties longues */
+const efTarget = (s) => {
+  if (!(s.type.startsWith('ef') || s.type === 'longue')) return null
+  const ef = plan.value?.zones_fc?.ef ?? {}
+  if (Array.isArray(ef.fc_cible)) return ef.fc_cible
+  return ef.fc_max != null ? [0, ef.fc_max] : null // anciens plans : plafond seul
+}
+const inTarget = (s) => {
+  const [lo, hi] = efTarget(s)
+  return s.run.avg_hr >= lo && s.run.avg_hr <= hi
+}
 
 const volumeChart = computed(() => {
   const ws = weeks.value
@@ -104,7 +127,7 @@ const volumeChart = computed(() => {
         />
         <KpiCard
           label="Séances cette semaine"
-          :value="current ? `${doneCount(current)} / ${current.seances.length}` : '–'"
+          :value="current ? `${doneCount(current)} / ${required(current)}` : '–'"
           :note="current ? `${minutes(current.minutes_faites)} couru sur ${minutes(current.duree_totale_min)} prévu` : ''"
         />
         <KpiCard
@@ -152,7 +175,7 @@ const volumeChart = computed(() => {
       >
         <template #actions>
           <span v-if="w.en_cours" class="badge">En cours</span>
-          <span v-else-if="w.passee" class="muted small">{{ doneCount(w) }} / {{ w.seances.length }} séances</span>
+          <span v-else-if="w.passee" class="muted small">{{ doneCount(w) }} / {{ required(w) }} séances</span>
         </template>
 
         <div v-if="w.debut <= data.today" class="progress" :title="`${minutes(w.minutes_faites)} sur ${minutes(w.duree_totale_min)}`">
@@ -170,16 +193,27 @@ const volumeChart = computed(() => {
               <span class="prio" :title="`Priorité ${s.priorite} (1 = à faire en premier)`">{{ s.priorite }}</span>
               <strong>{{ TYPES[s.type] ?? s.type }}</strong>
               <span v-if="s.duree_min" class="muted">{{ minutes(s.duree_min) }}</span>
-              <span v-if="s.d_plus_m" class="muted">· {{ s.d_plus_m[0] === s.d_plus_m[1] ? num(s.d_plus_m[0]) : `${num(s.d_plus_m[0])}-${num(s.d_plus_m[1])}` }} m D+</span>
+              <span v-if="s.d_plus_m" class="muted">· {{ span(s.d_plus_m) }} m D+</span>
+              <span v-if="s.terrain" class="muted">· {{ s.terrain }}</span>
+              <span v-if="s.optionnelle" class="tag">optionnelle</span>
               <span class="status" :style="{ color: STATUS[s.status].color, borderColor: STATUS[s.status].color }">{{ STATUS[s.status].label }}</span>
             </div>
             <p class="desc">{{ s.description }}</p>
+            <p v-if="s.alerte_fc || s.nutrition_g_par_heure" class="desc">
+              <template v-if="s.alerte_fc">
+                Alerte FC {{ Array.isArray(s.alerte_fc) ? `${s.alerte_fc[0]} la première heure, puis ${s.alerte_fc[1]}` : s.alerte_fc }}
+              </template>
+              <template v-if="s.alerte_fc && s.nutrition_g_par_heure"> · </template>
+              <template v-if="s.nutrition_g_par_heure">{{ s.nutrition_g_par_heure }} g de glucides par heure</template>
+            </p>
             <p v-if="s.run" class="run">
               ↳ {{ day(s.run.date) }} · {{ s.run.name }} · {{ minutes(s.run.minutes) }} · {{ num(s.run.km, 1) }} km
               <template v-if="s.run.d_plus"> · {{ num(s.run.d_plus) }} m D+</template>
-              <template v-if="s.run.avg_hr"> · FC moy. {{ num(s.run.avg_hr) }}</template>
-              <template v-if="s.run.easy_pct != null && (s.type.startsWith('ef') || s.type === 'longue')">
-                · {{ s.run.easy_pct }} % du temps en zones 1-2
+              <template v-if="s.run.avg_hr">
+                · FC moy. {{ num(s.run.avg_hr) }}
+                <template v-if="efTarget(s)">
+                  <span :class="inTarget(s) ? 'up' : 'down'">({{ inTarget(s) ? 'dans' : 'hors de' }} la cible EF {{ efTarget(s)[0] ? span(efTarget(s)) : `≤ ${efTarget(s)[1]}` }})</span>
+                </template>
               </template>
             </p>
           </li>
@@ -193,20 +227,30 @@ const volumeChart = computed(() => {
           {{ w.version_minimale.map((id) => TYPES[sessionById(w, id)?.type] ?? id).join(' + ') }}
         </p>
         <p v-if="w.option_week_end_choc" class="muted small">Option week-end choc : {{ w.option_week_end_choc.description }}</p>
+        <p v-if="w.ratio_charge_vise" class="muted small">Ratio de charge visé : {{ span(w.ratio_charge_vise, 1) }}</p>
         <p v-if="w.notes" class="muted small">{{ w.notes }}</p>
+        <p v-if="w.realise?.commentaire" class="bilan">
+          <strong>Bilan :</strong>
+          <template v-if="w.realise.duree_min"> {{ minutes(w.realise.duree_min) }}</template>
+          <template v-if="w.realise.distance_km"> · {{ num(w.realise.distance_km, 1) }} km</template> — {{ w.realise.commentaire }}
+        </p>
       </Card>
 
       <Card title="Zones, règles et consignes" collapsible what="les règles">
         <div class="two-cols">
           <div>
-            <h3>Zones cardiaques du plan</h3>
-            <ul class="plain">
-              <li v-if="plan.zones_fc?.ef">Endurance (EF) : FC ≤ {{ plan.zones_fc.ef.fc_max }} — {{ plan.zones_fc.ef.description }}</li>
-              <li v-if="plan.zones_fc?.seuil">
-                Seuil : {{ plan.zones_fc.seuil.allure_plat }} sur le plat, FC cible ≤ {{ plan.zones_fc.seuil.fc_cible_max }},
-                limite {{ plan.zones_fc.seuil.fc_limite }}
-              </li>
-            </ul>
+            <template v-for="(zone, name) in plan.zones_fc ?? {}" :key="name">
+              <h3>Zone {{ name === 'ef' ? 'endurance (EF)' : name }}</h3>
+              <ul class="plain">
+                <li v-for="(v, k) in zone" :key="k"><span class="muted">{{ label(k) }} :</span> {{ text(v) }}</li>
+              </ul>
+            </template>
+            <template v-if="plan.nutrition">
+              <h3>Nutrition</h3>
+              <ul class="plain">
+                <li v-for="(v, k) in plan.nutrition" :key="k"><span class="muted">{{ label(k) }} :</span> {{ text(v) }}</li>
+              </ul>
+            </template>
             <h3>Organisation</h3>
             <p class="small">{{ plan.notes }}</p>
           </div>
@@ -251,5 +295,7 @@ const volumeChart = computed(() => {
 .two-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 8px 24px; }
 h3 { font-size: 13px; margin: 8px 0 4px; color: var(--ink-2); font-weight: 600; }
 .plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px dashed var(--ink-muted); color: var(--ink-2); }
+.bilan { font-size: 13px; margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--grid); }
 code { font-size: 12px; }
 </style>

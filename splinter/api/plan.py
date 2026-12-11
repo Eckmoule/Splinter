@@ -2,7 +2,9 @@
 par exemple préparé avec Claude) et confronté aux sorties réellement faites.
 
 Les séances du plan n'ont pas de jour imposé : chaque semaine, les sorties sont associées aux séances
-par type (voir _match_week). Le fichier du plan est lu tel quel, sans être modifié.
+par type (voir _match_week). Le fichier du plan est lu tel quel, sans être modifié. Son format évolue
+avec les versions (durées en nombre ou en fourchette [min, max], champs facultatifs) : la lecture
+est tolérante, les champs inconnus sont renvoyés tels quels à l'interface.
 """
 
 import json
@@ -24,8 +26,17 @@ EASY_TYPES = {"ef", "ef_lignes_droites"}
 WAKE_BODY_BATTERY_MIN = 70
 HRV_BAD_STATUSES = {"LOW", "UNBALANCED", "POOR"}
 HRV_BAD_DAYS = 3
-LOAD_RATIO_TARGET = (1.0, 1.2)
-LOAD_RATIO_MAX = 1.3
+LOAD_RATIO_TARGET = (1.0, 1.2)   # cible par défaut, remplacée par « ratio_charge_vise » de la semaine
+LOAD_RATIO_PEAK = 1.5            # au-delà : pic de charge
+
+
+def _bounds(value) -> tuple[float, float]:
+    """Durée ou valeur du plan : nombre, fourchette [min, max] ou absente -> (min, max)."""
+    if isinstance(value, (int, float)):
+        return float(value), float(value)
+    if isinstance(value, (list, tuple)) and value and all(isinstance(v, (int, float)) for v in value):
+        return float(min(value)), float(max(value))
+    return 0.0, 0.0
 
 
 def _plan_file():
@@ -97,13 +108,16 @@ def _match_week(week: dict, runs: list[dict], events: dict[str, dict]) -> tuple[
             run = next((r for r in free if r["date"] == ev["date"]), None)
             if run:
                 matched[s["id"]] = take(run)
-    for s in sessions:
+    # plusieurs sorties longues : la plus longue sortie va à la séance la plus longue
+    for s in sorted(sessions, key=lambda o: -_bounds(o.get("duree_min"))[0]):
         if s["id"] in matched or s["type"] != "longue":
             continue
         if free:
             run = max(free, key=lambda r: r["minutes"])
-            others = max((o.get("duree_min") or 0 for o in sessions if o["type"] not in ("longue", "course")), default=0)
-            if not s.get("duree_min") or run["minutes"] >= LONG_RUN_MIN_SHARE * s["duree_min"]:
+            planned = _bounds(s.get("duree_min"))[0]
+            others = max((_bounds(o.get("duree_min"))[1] for o in sessions if o["type"] not in ("longue", "course")),
+                         default=0)
+            if not planned or run["minutes"] >= LONG_RUN_MIN_SHARE * planned:
                 matched[s["id"]] = take(run)
             elif run["minutes"] >= LONG_RUN_SHORT_MARGIN * others:
                 matched[s["id"]] = take(run)
@@ -126,7 +140,7 @@ def _fr(x: float) -> str:
     return f"{x:.1f}".replace(".", ",")
 
 
-def _signals(db, today: date) -> list[dict]:
+def _signals(db, today: date, ratio_target: tuple[float, float] | None) -> list[dict]:
     """Règles d'adaptation du plan évaluées sur les dernières données santé."""
     rows = db.execute(
         "SELECT date, bb_wake, hrv_status, acwr FROM daily_health WHERE date <= ? ORDER BY date DESC LIMIT 7",
@@ -149,11 +163,12 @@ def _signals(db, today: date) -> list[dict]:
     ratio = next((r for r in rows if r["acwr"] is not None), None)
     if ratio:
         v = ratio["acwr"]
-        status = "alerte" if v > LOAD_RATIO_MAX else "ok" if LOAD_RATIO_TARGET[0] <= v <= LOAD_RATIO_TARGET[1] else "attention"
+        lo, hi = ratio_target or LOAD_RATIO_TARGET
+        status = "alerte" if v > LOAD_RATIO_PEAK else "ok" if lo <= v <= hi else "attention"
         signals.append({"label": "Ratio de charge Garmin", "value": _fr(v), "date": ratio["date"],
                         "status": status,
-                        "rule": f"Cible {_fr(LOAD_RATIO_TARGET[0])} à {_fr(LOAD_RATIO_TARGET[1])}, "
-                                f"ne pas dépasser {_fr(LOAD_RATIO_MAX)}."})
+                        "rule": f"Cible {'de la semaine ' if ratio_target else ''}{_fr(lo)} à {_fr(hi)} ; "
+                                f"au-delà de {_fr(LOAD_RATIO_PEAK)} : pic de charge."})
     return signals
 
 
@@ -175,14 +190,21 @@ def plan(db_path) -> dict:
             for s in sessions:
                 ev = events.get(s.get("evenement"))
                 due = ev["date"] if ev else w["fin"]
-                s["status"] = ("raccourcie" if s["raccourcie"] else "fait") if s["run"]                     else "manqué" if due < today.isoformat() else "à faire"
+                if s["run"]:
+                    s["status"] = "raccourcie" if s["raccourcie"] else "fait"
+                elif due < today.isoformat():
+                    s["status"] = "non faite" if s.get("optionnelle") else "manqué"
+                else:
+                    s["status"] = "à faire"
             out_weeks.append({
                 **{k: v for k, v in w.items() if k != "seances"},
                 "seances": sessions, "autres_sorties": extra,
                 "minutes_faites": sum(r["minutes"] for r in runs), "km_faits": round(sum(r["km"] for r in runs), 1),
                 "passee": past, "en_cours": current,
             })
-        signals = _signals(db, today)
+        current = next((w for w in weeks if w["debut"] <= today.isoformat() <= w["fin"]), {})
+        target = _bounds(current.get("ratio_charge_vise")) if current.get("ratio_charge_vise") else None
+        signals = _signals(db, today, target)
     goal = data.get("objectif") or {}
     return {
         "file": name,
