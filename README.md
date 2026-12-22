@@ -148,7 +148,7 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
   palier du jour selon le niveau actuel, record débloqué pour toujours), distance reportée sur le globe,
   années comparées, médailles, records.
 - **Évolution** — la progression : radar semaine par semaine (curseur, boutons et flèches du clavier),
-  avant / maintenant, FC à allure fixe, distance par battement, Fond / Fatigue / Fraîcheur, VO2max, volume,
+  insigne de chaque palier à la date où il a été atteint, avant / maintenant, FC à allure fixe, distance par battement, Fond / Fatigue / Fraîcheur, VO2max, volume,
   âge de forme, liens mesurés entre sommeil, charge et performance.
 - **Missions** — chaque sortie en relief sur une carte 3D (cœur, allure, pente, altitude), lecture de la
   sortie avec tableau de bord (FC, allure, pente, distance, temps) à ×0,25, ×0,5, ×1 ou ×2, profil,

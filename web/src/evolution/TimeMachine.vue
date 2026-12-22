@@ -7,6 +7,7 @@ import { LEVELS, tunnelScene } from '../scenes/tunnel'
 import { cssRamp } from '../scenes/stage'
 import Icon from '../ui/Icon.vue'
 import InfoTip from '../ui/InfoTip.vue'
+import TierIcon from '../ui/TierIcon.vue'
 
 const props = defineProps({ radar: Object, races: Array })
 const slices = computed(() => props.radar.slices)
@@ -21,15 +22,40 @@ const playing = ref(false)
 const week = computed(() => Math.max(0, Math.min(N.value - 1, Math.round(cursor.value))))
 const here = computed(() => slices.value[week.value])
 const show = (axis, v) => (axis.digits ? fixed(v, axis.digits) : num(v))
-const gain = computed(() => here.value.level / Math.max(1, props.radar.start_level))
 const bar = (score) => `${Math.min(100, score)}%`
+
+// --- paliers : la semaine où chacun a été atteint pour la première fois, et celui de la semaine affichée
+const tierList = computed(() => props.radar.tiers ?? [])
+const tierAt = (level) => tierList.value.reduce((found, t) => (level >= t.level ? t : found), tierList.value[0])
+const hereTier = computed(() => (tierList.value.length ? tierAt(here.value.level) : null))
+const steps = computed(() => {
+  const out = []
+  for (const tier of tierList.value) {
+    if (!tier.reached) break
+    const t = Math.max(0, Math.min(1, where(tier.reached)))
+    // la semaine affichée qui contient ce jour (le cristal avance de semaine en semaine)
+    const next = slices.value.findIndex((s) => s.date >= tier.reached)
+    out.push({ tier, t, i: next < 0 ? N.value - 1 : next, date: tier.reached })
+  }
+  // insignes au-dessus de la courbe : un rang plus haut quand le précédent est trop proche
+  const last = []
+  for (const s of out) {
+    let row = last.findIndex((t) => s.t - t >= 0.04)
+    if (row < 0) row = Math.min(last.length, 2)
+    last[row] = s.t
+    s.row = row
+    s.curve = curveY(s.i)
+  }
+  return out
+})
 
 // --- courbe du niveau, qui sert de piste au curseur
 const W = 1000
 const H = 60
+const curveY = (i) => H - 4 - ((slices.value[i]?.level ?? 0) / levelTop.value) * (H - 8)
+const levelTop = computed(() => Math.max(100, ...slices.value.map((s) => s.level))) // le niveau peut dépasser 100
 const area = computed(() => {
-  const top = Math.max(100, ...slices.value.map((s) => s.level)) // le niveau peut dépasser 100
-  const pts = slices.value.map((s, i) => `${((i / (N.value - 1)) * W).toFixed(1)} ${(H - 4 - (s.level / top) * (H - 8)).toFixed(1)}`)
+  const pts = slices.value.map((s, i) => `${((i / (N.value - 1)) * W).toFixed(1)} ${curveY(i).toFixed(1)}`)
   return { line: `M${pts.join('L')}`, fill: `M0 ${H}L${pts.join('L')}L${W} ${H}Z` }
 })
 const marks = computed(() => props.races.map((r) => ({ ...r, t: where(r.date) })).filter((r) => r.t >= 0 && r.t <= 1))
@@ -104,11 +130,7 @@ function onKey(e) {
       <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine : sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée). Plus le volume enfle, plus ton profil est complet. Le niveau mesure le chemin vers ton objectif long terme, à {{ radar.top }} : moyenne pondérée des huit axes, l'entraînement (endurance, volume, dénivelé) comptant pour 60 %.</InfoTip></span>
       <strong class="grad num">{{ num(here.level) }}</strong>
       <p><b>{{ day(here.date) }}</b></p>
-      <p class="small faint start">
-        <span>{{ week === 0 ? 'ton point de départ' : gain >= 1.15 ? `${num(gain, 1)} fois ton niveau de départ (${num(radar.start_level)})` : `départ : ${num(radar.start_level)}` }}</span>
-        <InfoTip label="Pourquoi le départ n'est pas à 0">Le 0 de chaque axe, c'est le niveau de tes 5 % de semaines les plus faibles sur cet axe. Or tes pires périodes ne tombent pas toutes en même temps : quand le volume était au plus bas, ton sommeil ou ta FC repos étaient déjà corrects. La moyenne des huit axes part donc au-dessus de 0. Repasser sous ce niveau reste possible, par exemple après une longue coupure.</InfoTip>
-        <br>record : {{ num(radar.best.level) }}, le {{ day(radar.best.date) }}
-      </p>
+      <p v-if="hereTier" class="tierline" :style="{ '--c': hereTier.color }"><TierIcon :tier="hereTier" :size="30" /><b>{{ hereTier.name }}</b></p>
     </div>
 
     <ul class="axes">
@@ -130,6 +152,11 @@ function onKey(e) {
           <defs><linearGradient id="lvl" x1="0" x2="1"><stop v-for="(c, i) in LEVELS" :key="c" :offset="i / (LEVELS.length - 1)" :stop-color="c" /></linearGradient></defs>
           <path :d="area.fill" fill="url(#lvl)" opacity=".16" /><path :d="area.line" fill="none" stroke="url(#lvl)" stroke-width="2" vector-effect="non-scaling-stroke" />
         </svg>
+        <button v-for="s in steps" :key="s.tier.key" type="button" class="step" :class="{ ahead: s.i > week }"
+          :style="{ left: `${s.t * 100}%`, '--lift': `${34 + 30 * s.row}px`, '--stem': `${34 + 30 * s.row - 13 + s.curve}px` }"
+          :title="`${s.tier.name} (${s.tier.level}) : atteint le ${day(s.date)}`" :aria-label="`${s.tier.name}, atteint le ${day(s.date)}`" @click="goTo(s.i)">
+          <TierIcon :tier="s.tier" :size="26" :locked="s.i > week" />
+        </button>
         <a v-for="r in marks" :key="r.id" class="race" :href="`#/missions/${r.id}`" :style="{ left: `${r.t * 100}%` }" :title="`${r.name}, le ${day(r.date)}`" :aria-label="r.name" />
         <i class="thumb" :style="{ left: `${(cursor / (N - 1)) * 100}%` }" />
         <input type="range" min="0" :max="N - 1" step="1" :value="week" aria-label="Semaine" :aria-valuetext="`Semaine du ${day(here.date)}, niveau ${num(here.level)}`" @input="(e) => goTo(+e.target.value)" />
@@ -143,13 +170,17 @@ function onKey(e) {
 .stage { position: absolute; inset: 0 0 84px; }
 .stage :deep(canvas) { mask-image: linear-gradient(90deg, transparent, #000 14% 86%, transparent), linear-gradient(transparent, #000 16% 88%, transparent); mask-composite: intersect; }
 .axis, .date { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 6px #000, 0 0 3px #000; }
-.axis { color: #eaffd0; } .date { color: var(--ink-3); } .date.year { color: var(--ink); font-weight: 600; }
+.axis { color: #eaffd0; }
+.step { position: absolute; top: calc(-1 * var(--lift)); width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; z-index: 3; transition: opacity 0.3s, filter 0.3s; }
+.step::after { content: ''; position: absolute; left: 50%; top: 26px; width: 1px; height: calc(var(--stem) - 13px); background: linear-gradient(rgba(234, 255, 208, 0.5), rgba(234, 255, 208, 0.1)); pointer-events: none; }
+.step:hover { filter: brightness(1.35); z-index: 4; }
+.step.ahead { opacity: 0.6; }
+.tierline { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tierline b { color: var(--c); font-size: 17px; font-weight: 600; text-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); } .date { color: var(--ink-3); } .date.year { color: var(--ink); font-weight: 600; }
 .head { position: absolute; left: 10px; top: 0; pointer-events: none; }
 .head .eyebrow { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
 .head strong { display: block; font-size: clamp(76px, 8vw, 132px); line-height: 0.95; font-weight: 600; font-stretch: 100%; letter-spacing: -0.02em; }
 .head b { font-weight: 500; font-size: 19px; }
-.head .start { pointer-events: auto; }
-.head .start span { vertical-align: middle; }
 .axes { position: absolute; right: 10px; top: 0; width: 280px; list-style: none; margin: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(7, 16, 28, 0.66); backdrop-filter: blur(8px); font-size: 14px; }
 .axes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
 .axes b { font-weight: 500; } .axes small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
@@ -173,7 +204,7 @@ function onKey(e) {
 @media (max-width: 860px) {
   .hero { height: auto; margin: 0; display: flex; flex-direction: column; gap: 12px; }
   .stage { position: relative; inset: auto; height: 360px; } .head { position: static; } .axes { position: static; width: auto; order: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; } .axes .hint { grid-column: 1 / -1; }
-  .scrub { position: static; } .axis { font-size: 10.5px; } .date:not(.year) { display: none; }
+  .scrub { position: static; margin-top: 100px; } .axis { font-size: 10.5px; } .date:not(.year) { display: none; }
   .axes li { font-size: 13px; gap: 4px; } .axes b { white-space: nowrap; } .axes small { font-size: 11px; }
 }
 </style>

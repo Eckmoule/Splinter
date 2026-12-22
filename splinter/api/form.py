@@ -260,6 +260,10 @@ def tiers(history: dict) -> dict:
     out = {"all": [{"level": t[0], "key": t[1], "name": t[2], "group": t[3], "color": t[4], "text": t[5], "who": t[6]} for t in TIERS],
            "earned": earned, "today": _tier_at(now), "level": now, "record": {"level": best["level"], "date": best["date"]},
            "goal": history.get("goal_label")}
+    # date où chaque palier débloqué a été atteint pour la première fois (semaines, puis jours de la dernière année)
+    points = sorted([(x["date"], x["level"]) for x in history["slices"]] + [tuple(p) for p in history["daily"]])
+    for t in out["all"][: earned + 1]:
+        t["reached"] = next((d for d, lv in points if lv >= t["level"]), None)
     today = out["today"]
     if today + 1 < len(TIERS):  # le palier au-dessus du niveau du jour
         out["climb"] = {"index": today + 1, "level": TIERS[today + 1][0], "gap": rnd(TIERS[today + 1][0] - now, 1)}

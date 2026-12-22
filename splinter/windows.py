@@ -65,7 +65,12 @@ def _focus_window() -> bool:
     window = ctypes.c_void_p(found[0])
     if user32.IsIconic(window):
         user32.ShowWindow(window, 9)  # SW_RESTORE
-    user32.SetForegroundWindow(window)
+    if not user32.SetForegroundWindow(window):
+        # Windows refuse le premier plan à un programme lancé en arrière-plan : une pression sur Alt le débloque
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(window)
+    user32.BringWindowToTop(window)
     return True
 
 
