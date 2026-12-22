@@ -46,6 +46,7 @@
 
 * { box-sizing: border-box; }
 html { background: var(--bg); }
+html.runner-open { overflow: hidden; } /* lanceur de renfo ouvert : la page dessous ne défile plus */
 body {
   margin: 0;
   min-height: 100vh;

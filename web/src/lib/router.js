@@ -5,6 +5,7 @@ const page = (loader) => ({ loader, component: defineAsyncComponent(loader) })
 
 export const PAGES = [
   { name: 'cockpit', path: '', label: 'Cockpit', tagline: 'Ta forme, maintenant', icon: 'cockpit', accent: '#35d7ff', accent2: '#35f0b8', ...page(() => import('../views/Cockpit.vue')) },
+  { name: 'plan', path: 'plan', label: 'Plan', tagline: 'Ta saison, séance par séance', icon: 'plan', accent: '#b8f34a', accent2: '#35d7ff', ...page(() => import('../views/Plan.vue')) },
   { name: 'odyssee', path: 'odyssee', label: 'Odyssée', tagline: 'Tout ce que tu as accompli', icon: 'odyssee', accent: '#a488ff', accent2: '#35d7ff', ...page(() => import('../views/Odyssey.vue')) },
   { name: 'evolution', path: 'evolution', label: 'Évolution', tagline: 'Ta progression dans le temps', icon: 'evolution', accent: '#35f0b8', accent2: '#b8f34a', ...page(() => import('../views/Evolution.vue')) },
   { name: 'missions', path: 'missions', label: 'Missions', tagline: 'Tes courses, en relief', icon: 'missions', accent: '#ffa04a', accent2: '#ffd56a', ...page(() => import('../views/Missions.vue')) },

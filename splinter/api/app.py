@@ -22,6 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from splinter import server, sync_state, windows
 from splinter.api import access, cockpit, evolution, odyssey, runs, settings, store, territory, wellness
+from splinter.api import plan as training
 from splinter.config import DB_PATH, REPO_DIR
 
 WEB_DIST = REPO_DIR / "web" / "dist"
@@ -96,6 +97,103 @@ def get_run(activity_id: int) -> Response:
     if activity_id not in store.get().by_id:
         raise HTTPException(404, "Sortie inconnue.")
     return page(f"sortie-{activity_id}", lambda s: runs.detail(s, activity_id))
+
+
+# --- plan d'entraînement (calculé à chaque demande : les corrections s'affichent tout de suite) ------
+
+def _plan() -> Response:
+    try:
+        data = training.build(store.get())
+    except training.PlanError as e:
+        raise HTTPException(500, str(e)) from None
+    return Response(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
+
+
+def _edit(change) -> Response:
+    """Applique une correction du plan, puis renvoie la page à jour."""
+    try:
+        change()
+    except training.PlanError as e:
+        raise HTTPException(422, str(e)) from None
+    return _plan()
+
+
+SESSION_ID = r"^s\d{1,2}-(lun|mar|mer|jeu|ven|sam|dim|we)(-\d{1,2})?$"
+
+
+class SessionIn(BaseModel):
+    status: Literal["auto", "done", "skipped"] = "auto"
+    activity: int | None = None
+
+
+class FreeIn(BaseModel):
+    free: bool
+
+
+class ExtraIn(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    type: Literal["renfo", "facile", "qualite", "longue", "test", "course", "autre"]
+    minutes: int = Field(ge=1, le=600)
+    title: str | None = Field(None, max_length=80)
+
+
+class RenfoIn(BaseModel):
+    week: int = Field(ge=1, le=60)
+    minutes: int = Field(ge=0, le=300)
+    done: dict[str, int] = Field(default_factory=dict, max_length=40)
+    upper: str | None = Field(None, max_length=40)
+
+
+@app.get("/api/plan")
+def get_plan() -> Response:
+    return _plan()
+
+
+@app.get("/api/renfo")
+def get_renfo() -> dict:
+    try:
+        data = training.load_renfo()
+    except training.PlanError as e:
+        raise HTTPException(500, str(e)) from None
+    if data is None:
+        raise HTTPException(404, "Aucune fiche de renfo.")
+    return data
+
+
+@app.put("/api/plan/seances/{sid}")
+def put_plan_session(body: SessionIn, sid: str = Path(pattern=SESSION_ID)) -> Response:
+    if body.activity is not None and body.activity not in store.get().by_id:
+        raise HTTPException(404, "Activité inconnue.")
+    return _edit(lambda: training.set_session(sid, body.status, body.activity))
+
+
+@app.put("/api/plan/activites/{activity_id}")
+def put_plan_activity(activity_id: int, body: FreeIn) -> Response:
+    if activity_id not in store.get().by_id:
+        raise HTTPException(404, "Activité inconnue.")
+    return _edit(lambda: training.set_free(activity_id, body.free))
+
+
+@app.post("/api/plan/ajouts")
+def post_plan_extra(body: ExtraIn) -> Response:
+    try:
+        date.fromisoformat(body.date)
+    except ValueError:
+        raise HTTPException(422, "Date invalide.") from None
+    return _edit(lambda: training.add_extra(body.date, body.type, body.minutes, body.title))
+
+
+@app.delete("/api/plan/ajouts/{xid}")
+def delete_plan_extra(xid: str = Path(pattern=r"^[0-9a-f]{8}$")) -> Response:
+    return _edit(lambda: training.delete_extra(xid))
+
+
+@app.post("/api/plan/renfo")
+def post_plan_renfo(body: RenfoIn) -> Response:
+    if any(not 0 <= v <= 10 for v in body.done.values()):
+        raise HTTPException(422, "Nombre de séries invalide.")
+    return _edit(lambda: training.log_renfo(body.week, date.today(), body.minutes, body.done, body.upper))
 
 
 # --- réglages personnels --------------------------------------------------------------------------

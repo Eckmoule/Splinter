@@ -30,25 +30,6 @@ def totals(s: Store) -> dict:
     }
 
 
-def pizzas(s: Store) -> dict:
-    """Calories actives de chaque mois (toutes activités, montre portée), comptées en pizzas de 900 kcal."""
-    months: dict[str, dict] = defaultdict(lambda: {"kcal": 0.0, "days": 0, "runs": 0, "km": 0.0, "run_kcal": 0.0})
-    for d, h in s.days.items():
-        if h.get("active_kcal"):
-            months[d[:7]]["kcal"] += h["active_kcal"]
-            months[d[:7]]["days"] += 1
-    for r in s.runs:
-        m = months[r["date"][:7]]
-        m["runs"] += 1
-        m["km"] += r["km"]
-        m["run_kcal"] += r["kcal"]
-    out = [{"month": k, "kcal": rnd(m["kcal"]), "pizzas": rnd(m["kcal"] / PIZZA_KCAL, 1), "days": m["days"], "runs": m["runs"],
-            "km": rnd(m["km"], 1), "run_pizzas": rnd(m["run_kcal"] / PIZZA_KCAL, 1)} for k, m in sorted(months.items()) if m["kcal"]]
-    best = max(out, key=lambda m: m["kcal"], default=None)
-    return {"kcal_per_pizza": PIZZA_KCAL, "months": out, "total": rnd(sum(m["kcal"] for m in out) / PIZZA_KCAL),
-            "best": best and best["month"]}
-
-
 # --- rayon d'action -----------------------------------------------------------------------------
 
 CITIES = [
@@ -261,4 +242,4 @@ def _end_date(r: dict) -> str:
 def build(s: Store) -> dict:
     t = totals(s)
     return {"today": s.today.isoformat(), "totals": t, "tiers": form.tiers(form.history(s)), "reach": reach(s, t),
-            "milestones": milestones(s, t), "records": records(s), "years": years(s), "runs": helix(s), "pizzas": pizzas(s)}
+            "milestones": milestones(s, t), "records": records(s), "years": years(s), "runs": helix(s), "kcal_per_pizza": PIZZA_KCAL}

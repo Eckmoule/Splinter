@@ -11,6 +11,7 @@ const pos = ref({})
 async function show() {
   open.value = true
   await nextTick()
+  if (!open.value || !root.value || !bubble.value) return // refermée (ou démontée) avant d'avoir été placée
   const r = root.value.getBoundingClientRect()
   const b = bubble.value.getBoundingClientRect()
   const left = Math.max(12, Math.min(innerWidth - b.width - 12, r.left + r.width / 2 - b.width / 2))

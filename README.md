@@ -31,6 +31,7 @@ Sport/
 └── Data/              # données et infos sensibles, hors git
     ├── garmin.db          # base SQLite (activités + santé)
     ├── dashboard.json     # réglages du dashboard (courses, objectifs, accès du téléphone)
+    ├── plan/              # plan d'entraînement et fiches de renfo (déposés à la main), suivi des séances
     ├── fit/               # fichiers .fit d'origine
     ├── logs/              # journaux de la synchro et du dashboard
     ├── SplinterDrive/     # export pour Claude, synchronisé par Google Drive
@@ -131,9 +132,19 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
   mois, il y a un an ou mon record, valeurs réelles et écarts), zone de fraîcheur, courbe du niveau sur
   1 mois, 6 mois ou 1 an, « Toi contre toi » (mon fond face à celui de l'an dernier aux mêmes dates, duel
   de la semaine, bilan de l'année), sorties de la semaine, prochaines missions.
+- **Plan** — le plan d'entraînement en cours, semaine par semaine, qui se remplit tout seul : chaque séance
+  prévue est rapprochée de la sortie Garmin correspondante (FC et D+ comparés aux seuils du plan),
+  les séances manquées et les sorties hors plan sont signalées. Une séance se corrige d'un clic (faite, pas
+  faite, rattachée à une autre sortie), une sortie peut rester hors plan, une séance non prévue s'ajoute.
+  En tête : séances du jour, prochaine séance, feu du matin (récupération comparée aux seuils du plan) et
+  volume prévu / fait par semaine ; en bas, les allures et les règles du plan.
+- **Lanceur de renfo** (depuis le Plan) — la séance de renforcement de la semaine, exercice par exercice :
+  explication, points d'attention, charge et séries prévues pour la semaine, et un mannequin 3D qui répète
+  le mouvement au tempo de la fiche (glisser pour tourner autour, ralenti, muscles sollicités en orange).
+  Séries à cocher, minuteur de récupération et de gainage (bip et vibration), écran gardé allumé ; à la fin,
+  la séance est cochée dans le plan. Fonctionne aussi sur le téléphone.
 - **Odyssée** — tout ce qui a été fait : chaque sortie sur une double hélice, totaux, paliers de niveau (palier du jour selon le niveau actuel, record débloqué pour toujours)
-  (personnages de la mythologie, de Sisyphe à Chronos), distance reportée sur le globe, calories actives
-  empilées en pizzas mois par mois, années comparées, médailles, records.
+  (personnages de la mythologie, de Sisyphe à Chronos), distance reportée sur le globe, années comparées, médailles, records.
 - **Évolution** — la progression : radar semaine par semaine (curseur, boutons et flèches du clavier),
   avant / maintenant, FC à allure fixe, distance par battement, Fond / Fatigue / Fraîcheur, VO2max, volume,
   âge de forme, liens mesurés entre sommeil, charge et performance.
@@ -151,6 +162,12 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
 
 Dans Missions, l'étoile met une sortie en avant comme course et le crayon la renomme. Les objectifs
 s'ajoutent et se modifient depuis le Cockpit. Ces réglages sont gardés dans `Data/dashboard.json`.
+
+Le plan et les fiches de renfo sont des fichiers JSON déposés dans `Data/plan/` : `plan.json` (date de début,
+semaines et séances, allures, règles, seuils des contrôles ; format décrit en tête de
+`splinter/api/plan.py`) et `renfo.json` (exercices avec étapes, charges et séries par semaine, séances qui
+les enchaînent). Sans eux, la page Plan l'indique simplement. Les corrections, les séances ajoutées et les séances
+terminées dans le lanceur sont enregistrées dans `Data/plan/suivi.json`.
 
 ### Calculs
 
@@ -177,6 +194,10 @@ s'ajoutent et se modifient depuis le Cockpit. Ces réglages sont gardés dans `D
   est ramenée à 15 °C.
 - **Terrain** : selon le D+ par kilomètre (plat sous 10 m, montagne à partir de 25 m), sans tenir compte
   du type « course » ou « trail » choisi sur la montre.
+- **Rapprochement des séances** : semaine par semaine, chaque sortie va au plus à une séance prévue (et chaque
+  séance à une sortie), au meilleur total : décalage d'au plus deux jours, durée entre 0,45 et 2,2 fois la
+  durée prévue. Une séance de renfo est faite quand elle est terminée dans le lanceur ou qu'une activité de
+  renforcement est enregistrée dans la semaine. Une correction faite à la main passe toujours avant.
 
 ### Téléphone
 

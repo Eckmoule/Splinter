@@ -11,9 +11,11 @@ onMounted(() => { stop = onceVisible(el.value, () => (shown.value = true), 0.05)
 onBeforeUnmount(() => stop?.())
 
 function spotlight(e) {
-  const r = el.value.getBoundingClientRect()
-  el.value.style.setProperty('--mx', `${e.clientX - r.left}px`)
-  el.value.style.setProperty('--my', `${e.clientY - r.top}px`)
+  const node = el.value // nul pendant l'animation de sortie de page : le panneau reçoit encore le curseur
+  if (!node) return
+  const r = node.getBoundingClientRect()
+  node.style.setProperty('--mx', `${e.clientX - r.left}px`)
+  node.style.setProperty('--my', `${e.clientY - r.top}px`)
 }
 </script>
 
