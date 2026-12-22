@@ -1,0 +1,140 @@
+<script setup>
+// Machine à remonter le temps : fais glisser le curseur, le radar redevient celui de l'époque.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { MONTHS, cap, day, daysBetween, fixed, num } from '../lib/format'
+import { ease, lerp, tween } from '../lib/motion'
+import { LEVELS, tunnelScene } from '../scenes/tunnel'
+import { cssRamp } from '../scenes/stage'
+import Icon from '../ui/Icon.vue'
+import InfoTip from '../ui/InfoTip.vue'
+
+const props = defineProps({ radar: Object, races: Array })
+const slices = computed(() => props.radar.slices)
+const N = computed(() => slices.value.length)
+const first = computed(() => slices.value[0].date)
+const span = computed(() => Math.max(1, daysBetween(first.value, slices.value.at(-1).date)))
+const where = (iso) => daysBetween(first.value, iso) / span.value
+
+const cursor = ref(0)
+const playing = ref(false)
+const here = computed(() => {
+  const i = Math.min(N.value - 2, Math.floor(cursor.value))
+  const [a, b, k] = [slices.value[i], slices.value[i + 1], cursor.value - i]
+  return { date: (k < 0.5 ? a : b).date, level: lerp(a.level, b.level, k), scores: a.scores.map((v, j) => lerp(v, b.scores[j], k)), values: (k < 0.5 ? a : b).values }
+})
+const show = (axis, v) => (axis.digits ? fixed(v, axis.digits) : num(v))
+const gain = computed(() => here.value.level / Math.max(1, props.radar.start_level))
+
+// --- courbe du niveau, qui sert de piste au curseur
+const W = 1000
+const H = 60
+const area = computed(() => {
+  const pts = slices.value.map((s, i) => `${((i / (N.value - 1)) * W).toFixed(1)} ${(H - 4 - (s.level / 100) * (H - 8)).toFixed(1)}`)
+  return { line: `M${pts.join('L')}`, fill: `M0 ${H}L${pts.join('L')}L${W} ${H}Z` }
+})
+const marks = computed(() => props.races.map((r) => ({ ...r, t: where(r.date) })).filter((r) => r.t >= 0 && r.t <= 1))
+const months = computed(() => {
+  const out = []
+  let [y, m] = first.value.split('-').map(Number)
+  for (;;) {
+    m += 1
+    if (m > 12) { m = 1; y += 1 }
+    const t = where(`${y}-${String(m).padStart(2, '0')}-01`)
+    if (t > 0.88) return out // au-delà, les noms des axes occupent la place
+    if ((m - 1) % 3 === 0 && t > 0.02) out.push({ t, label: m === 1 ? String(y) : cap(MONTHS[m - 1]), year: m === 1 })
+  }
+})
+
+const stageEl = ref(null)
+const axisEls = ref([])
+const dateEls = ref([])
+let scene = null
+let stop = () => {}
+onMounted(() => {
+  scene = tunnelScene(stageEl.value, { slices: slices.value, races: marks.value.map((r) => r.t) })
+  scene.axes(axisEls.value)
+  scene.dates(months.value.map((m, i) => ({ node: dateEls.value[i], t: m.t })))
+  play(4200)
+})
+onBeforeUnmount(() => { stop(); scene?.dispose() })
+watch(cursor, (c) => scene?.setCursor(c))
+
+function play(ms = 14000) {
+  stop()
+  playing.value = true
+  stop = tween(ms, (t) => (cursor.value = t * (N.value - 1)), { easing: ms > 6000 ? (t) => t : ease.inOut, delay: 300, onEnd: () => (playing.value = false) })
+}
+function halt() { stop(); playing.value = false }
+const toggle = () => (playing.value ? halt() : play())
+</script>
+
+<template>
+  <section class="hero" aria-label="Évolution de ton niveau semaine après semaine">
+    <div ref="stageEl" class="stage">
+      <span v-for="a in radar.axes" :key="a.key" ref="axisEls" class="axis small">{{ a.label }}</span>
+      <span v-for="m in months" :key="m.t" ref="dateEls" class="date small" :class="{ year: m.year }">{{ m.label }}</span>
+    </div>
+
+    <div class="head">
+      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine. Chaque axe va de ta pire période (0) à ta meilleure (100) ; le niveau est leur moyenne. Plus le volume enfle, plus ton profil est complet.</InfoTip></span>
+      <strong class="grad num">{{ num(here.level) }}</strong>
+      <p><b>{{ day(here.date) }}</b></p>
+      <p class="small faint">{{ gain >= 1.15 ? `${num(gain, 1)} fois ton niveau de départ` : 'ton point de départ' }}<br>record : {{ num(radar.best.level) }}, le {{ day(radar.best.date) }}</p>
+    </div>
+
+    <ul class="axes">
+      <li v-for="(a, k) in radar.axes" :key="a.key" :title="a.help">
+        <span class="muted">{{ a.label }}</span><b class="num">{{ show(a, here.values[k]) }} <small>{{ a.unit }}</small></b>
+        <i><u :style="{ width: `${here.scores[k]}%`, backgroundImage: cssRamp(LEVELS), backgroundSize: `${10000 / Math.max(1, here.scores[k])}% 100%` }" /><s :style="{ left: `${radar.now.scores[k]}%` }" /></i>
+      </li>
+      <li class="hint small faint">Trait clair : ton niveau d'aujourd'hui</li>
+    </ul>
+
+    <div class="scrub">
+      <button type="button" class="btn round" :aria-label="playing ? 'Pause' : 'Rejouer ta progression'" :title="playing ? 'Pause' : 'Rejouer ta progression'" @click="toggle"><Icon :name="playing ? 'pause' : 'play'" :size="18" /></button>
+      <div class="track">
+        <svg :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="lvl" x1="0" x2="1"><stop v-for="(c, i) in LEVELS" :key="c" :offset="i / (LEVELS.length - 1)" :stop-color="c" /></linearGradient></defs>
+          <path :d="area.fill" fill="url(#lvl)" opacity=".16" /><path :d="area.line" fill="none" stroke="url(#lvl)" stroke-width="2" vector-effect="non-scaling-stroke" />
+        </svg>
+        <a v-for="r in marks" :key="r.id" class="race" :href="`#/missions/${r.id}`" :style="{ left: `${r.t * 100}%` }" :title="`${r.name}, le ${day(r.date)}`" :aria-label="r.name" />
+        <i class="thumb" :style="{ left: `${(cursor / (N - 1)) * 100}%` }" />
+        <input type="range" min="0" :max="N - 1" step="0.02" :value="cursor" aria-label="Date" :aria-valuetext="`${day(here.date)}, niveau ${num(here.level)}`" @input="(e) => { halt(); cursor = +e.target.value }" />
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.hero { grid-column: 1 / -1; position: relative; height: clamp(560px, 72vh, 900px); margin: -8px -10px 0; }
+.stage { position: absolute; inset: 0 0 84px; }
+.stage :deep(canvas) { mask-image: linear-gradient(90deg, transparent, #000 14% 86%, transparent), linear-gradient(transparent, #000 16% 88%, transparent); mask-composite: intersect; }
+.axis, .date { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 6px #000, 0 0 3px #000; }
+.axis { color: #eaffd0; } .date { color: var(--ink-3); } .date.year { color: var(--ink); font-weight: 600; }
+.head { position: absolute; left: 10px; top: 0; pointer-events: none; }
+.head .eyebrow { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
+.head strong { display: block; font-size: clamp(76px, 8vw, 132px); line-height: 0.95; font-weight: 600; font-stretch: 100%; letter-spacing: -0.02em; }
+.head b { font-weight: 500; font-size: 19px; }
+.axes { position: absolute; right: 10px; top: 0; width: 280px; list-style: none; margin: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(7, 16, 28, 0.66); backdrop-filter: blur(8px); font-size: 14px; }
+.axes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+.axes b { font-weight: 500; } .axes small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
+.axes i { grid-column: 1 / -1; position: relative; height: 5px; border-radius: 5px; background: rgba(126, 203, 255, 0.12); }
+.axes u { display: block; height: 100%; border-radius: inherit; background-repeat: no-repeat; }
+.axes s { position: absolute; top: -3px; width: 2px; height: 11px; margin-left: -1px; border-radius: 2px; background: #fff; opacity: 0.8; }
+.axes .hint { display: block; }
+.scrub { position: absolute; left: 10px; right: 10px; bottom: 0; display: flex; align-items: center; gap: 16px; }
+.track { position: relative; flex: 1; height: 60px; }
+.track svg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 0 8px rgba(53, 240, 184, 0.4)); }
+.track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.track:focus-within { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.thumb { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 3px; background: #f2ffe0; box-shadow: 0 0 18px 2px var(--accent); pointer-events: none; }
+.race { position: absolute; bottom: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--gold); border: 3px solid #07111d; box-shadow: 0 0 12px var(--gold); z-index: 2; }
+.race:hover { transform: scale(1.35); }
+@media (max-width: 1100px) { .axes { width: 230px; } }
+@media (max-width: 860px) {
+  .hero { height: auto; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+  .stage { position: relative; inset: auto; height: 360px; } .head { position: static; } .axes { position: static; width: auto; order: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; } .axes .hint { grid-column: 1 / -1; }
+  .scrub { position: static; } .axis { font-size: 10.5px; } .date:not(.year) { display: none; }
+  .axes li { font-size: 13px; gap: 4px; } .axes b { white-space: nowrap; } .axes small { font-size: 11px; }
+}
+</style>

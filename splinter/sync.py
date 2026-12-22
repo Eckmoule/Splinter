@@ -6,6 +6,7 @@ Usage (depuis le dossier Splinter) :
     python -m splinter.sync --no-fit      # sans télécharger les fichiers .fit
     python -m splinter.sync --no-health   # activités seulement
     python -m splinter.sync --no-export   # sans régénérer l'export pour Claude
+    python -m splinter.sync --no-dashboard   # sans les données propres au dashboard (tracés, courbes 24 h, scores)
     python -m splinter.sync --since 2024-01-01   # début de l'historique santé
 """
 
@@ -15,10 +16,10 @@ from datetime import date
 
 from garminconnect import GarminConnectAuthenticationError
 
-from splinter import activities, export, fit_analysis, health, weather
-from splinter.sync_state import AlreadyRunning, sync_run
+from splinter import activities, export, fit_analysis, health, intraday, performance, tracks, weather
 from splinter.config import DB_PATH
 from splinter.garmin_client import connect, open_db
+from splinter.sync_state import AlreadyRunning, sync_run
 
 
 def _default_since(db) -> date:
@@ -33,6 +34,8 @@ def main() -> None:
     parser.add_argument("--no-fit", action="store_true", help="ne pas télécharger les fichiers .fit")
     parser.add_argument("--no-health", action="store_true", help="ne pas synchroniser les données santé")
     parser.add_argument("--no-export", action="store_true", help="ne pas régénérer l'export pour Claude")
+    parser.add_argument("--no-dashboard", action="store_true",
+                        help="ne pas mettre à jour les données propres au dashboard")
     parser.add_argument("--since", type=date.fromisoformat, help="début de l'historique santé (AAAA-MM-JJ)")
     args = parser.parse_args()
 
@@ -52,6 +55,7 @@ def _sync(args) -> None:
 
     db = open_db()
     try:
+        since = args.since or _default_since(db)
         activities.init_schema(db)
         health.init_schema(db)
 
@@ -63,7 +67,7 @@ def _sync(args) -> None:
         weather.sync_weather(api, db)
 
         if not args.no_health:
-            health.sync_health(api, db, args.since or _default_since(db))
+            health.sync_health(api, db, since)
 
         total = db.execute("SELECT COUNT(*) FROM activities").fetchone()[0]
         print(f"Base : {DB_PATH} ({total} activités)")
@@ -72,6 +76,24 @@ def _sync(args) -> None:
 
     if not args.no_export:
         export.export()
+    if not args.no_dashboard:
+        _sync_dashboard(api, since)
+
+
+def _sync_dashboard(api, since: date) -> None:
+    """Données propres au dashboard. Après l'export : un échec ici ne le bloque pas."""
+    db = open_db()
+    try:
+        for label, step in [("tracés GPS", lambda: tracks.process(db)),
+                            ("scores et records", lambda: performance.sync(api, db, since)),
+                            ("courbes 24 h", lambda: intraday.sync(api, db, since))]:
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001 - chaque étape est facultative
+                db.rollback()
+                print(f"Dashboard, {label} : échec ({type(e).__name__} : {e})")
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

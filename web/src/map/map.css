@@ -1,0 +1,7 @@
+/* mentions de la carte, dans le ton de l'interface */
+.maplibregl-ctrl-attrib { background: rgba(6, 14, 25, 0.8) !important; color: #7893a8 !important; border-radius: 10px !important; font-family: var(--font) !important; }
+.maplibregl-ctrl-attrib a { color: #a9c0d2 !important; }
+.maplibregl-ctrl-attrib-button { filter: invert(0.75); background-color: transparent !important; }
+.maplibregl-ctrl-bottom-left { z-index: 3; }
+/* fond de carte injoignable */
+.map-off { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); z-index: 3; width: max-content; max-width: 44%; text-align: center; color: var(--ink-3); pointer-events: none; }

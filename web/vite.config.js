@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 // (`python -m splinter.dashboard --no-browser`, port 8050).
 export default defineConfig({
   plugins: [vue()],
-  build: { chunkSizeWarningLimit: 800 }, // appli locale : un seul fichier JS, ECharts compris
+  build: { chunkSizeWarningLimit: 1100 }, // MapLibre (1 Mo) n'est chargé que par les pages qui ont une carte
   server: {
     port: 5173,
     proxy: { '/api': 'http://127.0.0.1:8050' },

@@ -1,0 +1,132 @@
+/*
+ * Identité visuelle de Splinter : jetons de couleur, typographie, panneaux « HUD ».
+ * Chaque page choisit ses deux teintes (--accent, --accent-2) ; les domaines gardent toujours la leur :
+ * récupération = violet, cœur = rose, énergie = orange, endurance = bleu (les quatre bandeaux).
+ */
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+:root {
+  color-scheme: dark;
+  --bg: #03060c;
+  --bg-2: #07101c;
+  --panel: rgba(10, 20, 34, 0.62);
+  --panel-top: rgba(24, 46, 72, 0.5);
+  --solid: #0b1626;
+  --line: rgba(126, 203, 255, 0.14);
+  --line-2: rgba(126, 220, 255, 0.34);
+  --ink: #eef8ff;
+  --ink-2: #a9c0d2;
+  --ink-3: #7893a8;
+
+  --cyan: #35d7ff;
+  --mint: #35f0b8;
+  --blue: #4c9dff;
+  --violet: #a488ff;
+  --rose: #ff6aa2;
+  --orange: #ffa04a;
+  --gold: #ffd56a;
+
+  /* états : toujours accompagnés d'une icône ou d'un mot */
+  --ok: #3df0a4;
+  --warn: #ffc857;
+  --bad: #ff5c6c;
+
+  --endurance: var(--blue);
+  --recup: var(--violet);
+  --coeur: var(--rose);
+  --energie: var(--orange);
+
+  --accent: var(--cyan);
+  --accent-2: var(--mint);
+  --radius: 18px;
+  --font: 'Saira Variable', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  --rail: 232px;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: rgba(126, 203, 255, 0.28) transparent; }
+
+.num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.small { font-size: 13px; }
+.eyebrow {
+  font-size: 12px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; font-stretch: 108%; color: var(--ink-2);
+}
+.glow { text-shadow: 0 0 26px color-mix(in srgb, var(--accent) 65%, transparent); }
+.grad {
+  background: linear-gradient(95deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+.up { color: var(--ok); }
+.down { color: var(--bad); }
+.watch { color: var(--warn); }
+
+/* grille des pages */
+.page { display: grid; gap: 18px; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; }
+.span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; }
+.span-6 { grid-column: span 6; } .span-7 { grid-column: span 7; } .span-8 { grid-column: span 8; }
+.span-9 { grid-column: span 9; } .span-12 { grid-column: 1 / -1; }
+.stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.section { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 22px 0 -2px; }
+.section h2 { font-size: 24px; font-weight: 500; font-stretch: 112%; letter-spacing: 0.01em; }
+.section p { color: var(--ink-2); }
+
+@media (max-width: 1280px) {
+  .span-3, .span-4, .span-5 { grid-column: span 6; }
+  .span-7, .span-8, .span-9 { grid-column: 1 / -1; }
+}
+@media (max-width: 860px) {
+  .page { gap: 14px; }
+  .page > * { grid-column: 1 / -1 !important; }
+  .section h2 { font-size: 20px; }
+}
+
+/* boutons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px;
+  border: 1px solid var(--line-2); border-radius: 999px; background: rgba(120, 210, 255, 0.07); color: var(--ink);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: var(--accent); box-shadow: 0 0 22px -4px var(--accent); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn.primary { background: linear-gradient(95deg, var(--accent), var(--accent-2)); color: #03131a; border-color: transparent; font-weight: 600; }
+.btn.ghost { border-color: transparent; background: none; color: var(--ink-2); }
+.btn.round { width: 38px; padding: 0; }
+
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.field input, .field select, .search {
+  min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(4, 10, 18, 0.7); color: var(--ink); font-size: 15px;
+}
+
+/* transition entre les pages, apparition des panneaux */
+.page-enter-active { transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.page-leave-active { transition: opacity 0.18s ease; }
+.page-enter-from { opacity: 0; transform: translateY(18px); }
+.page-leave-to { opacity: 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(22px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@keyframes sweep { to { --sweep: 360deg; } }
+
+:root.still *, :root.still *::before, :root.still *::after { animation: none !important; transition: none !important; }
