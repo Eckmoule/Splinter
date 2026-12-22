@@ -1,12 +1,15 @@
-"""État de forme : radar personnel, indice du jour, phase d'entraînement, points à travailler.
+"""État de forme : radar personnel, niveau et paliers, indice du jour, phase d'entraînement.
 
-Le radar compare l'utilisateur à lui-même : pour chaque axe, 0 = sa pire période, 100 = sa meilleure
-période depuis le début des données (fenêtres glissantes de 4 à 8 semaines). Aucune norme extérieure.
+Le radar compare l'utilisateur à lui-même. Sur chaque axe, 0 = le niveau de ses 5 % de semaines les plus
+faibles, 100 = celui de ses 5 % de meilleures semaines. Cette échelle est figée dans les réglages dès que
+l'historique est assez long : le passé ne bouge plus, et battre ses records fait dépasser 100 (sans plafond,
+progression linéaire). Le niveau est la moyenne des huit axes. Aucune norme extérieure.
 """
 
 import statistics
 from datetime import date, timedelta
 
+from splinter.api import settings
 from splinter.api.stats import clamp
 from splinter.api.store import Store, mean, parse_day, rnd
 
@@ -14,25 +17,28 @@ WARMUP_DAYS = 42            # premières semaines ignorées : fenêtres encore i
 TRAINING_WINDOW = 42        # volume et dénivelé : moyenne par semaine sur 6 semaines
 HEALTH_WINDOW = 28
 ENGINE_WINDOW = 56          # distance par battement : peu de sorties mesurables par semaine
+DAILY_DAYS = 365            # niveau jour par jour sur la dernière année (courbe du Cockpit)
+SCALE_MIN_WEEKS = 26        # en dessous, l'échelle n'est pas figée : l'historique est trop court
 
 # --- radar ------------------------------------------------------------------------------------
 
+# span : largeur minimale entre 0 et 100, pour que les axes à plage étroite ne s'affolent pas
 AXES = [
-    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0,
+    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0, "span": 15,
      "help": "Charge de fond : moyenne sur 42 jours de l'effort de tes séances, calculé depuis la FC."},
-    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0,
+    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0, "span": 10,
      "help": "Kilomètres par semaine, moyenne sur 6 semaines."},
-    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0,
+    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0, "span": 150,
      "help": "Dénivelé positif par semaine, moyenne sur 6 semaines."},
-    {"key": "vo2", "label": "VO2max", "unit": "", "digits": 1,
+    {"key": "vo2", "label": "VO2max", "unit": "", "digits": 1, "span": 3,
      "help": "Estimation Garmin, moyenne sur 4 semaines."},
-    {"key": "moteur", "label": "Rendement", "unit": "m/batt.", "digits": 2,
+    {"key": "moteur", "label": "Rendement", "unit": "m/batt.", "digits": 2, "span": 0.08,
      "help": "Mètres parcourus à chaque battement de cœur sur le plat, médiane sur 8 semaines."},
-    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True,
+    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True, "span": 5,
      "help": "Fréquence cardiaque au repos, moyenne sur 4 semaines. Plus elle est basse, plus le score monte."},
-    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0,
+    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0, "span": 10,
      "help": "Variabilité cardiaque nocturne, moyenne sur 4 semaines. Elle monte avec la récupération."},
-    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0,
+    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0, "span": 10,
      "help": "Score de sommeil, moyenne sur 4 semaines."},
 ]
 
@@ -67,22 +73,67 @@ def engine_points(s: Store) -> list[tuple[str, float]]:
     return [(r["date"], r["ef"]) for r in s.runs if r["ef"] and not r["structured"] and r["moving_s"] >= 1800]
 
 
+def _bounds(weekly: list[dict]) -> dict[str, tuple[float, float]]:
+    """(valeur qui vaut 0, valeur qui vaut 100) pour chaque axe : 5e et 95e percentiles des valeurs
+    hebdomadaires, écartés au besoin jusqu'à la largeur minimale (du côté du 0 : le 100 reste ton meilleur niveau)."""
+    out = {}
+    for a in AXES:
+        known = [v[a["key"]] for v in weekly if v[a["key"]] is not None]
+        if len(known) < 2:
+            continue
+        cuts = statistics.quantiles(known, n=20, method="inclusive")
+        low, high = cuts[0], cuts[-1]
+        worst, best = (high, low) if a.get("lower") else (low, high)
+        if abs(best - worst) < a["span"]:
+            worst = best + a["span"] if a.get("lower") else best - a["span"]
+        out[a["key"]] = (round(worst, 3), round(best, 3))
+    return out
+
+
+def scale(s: Store, weekly: list[dict]) -> dict:
+    """Échelle de chaque axe. Calculée une fois sur l'historique, puis figée dans les réglages."""
+    frozen = s.settings.get("scale") or {}
+    axes = frozen.get("axes") or {}
+    if all(a["key"] in axes for a in AXES):
+        return {"frozen_on": frozen.get("frozen_on"), "axes": {k: (v["worst"], v["best"]) for k, v in axes.items()}}
+    bounds = _bounds(weekly)
+    if len(weekly) >= SCALE_MIN_WEEKS and len(bounds) == len(AXES):
+        try:
+            settings.set_scale({"frozen_on": s.today.isoformat(),
+                                "axes": {k: {"worst": w, "best": b} for k, (w, b) in bounds.items()}})
+            return {"frozen_on": s.today.isoformat(), "axes": bounds}
+        except OSError:
+            pass
+    return {"frozen_on": None, "axes": bounds}
+
+
+def score(bounds: dict[str, tuple[float, float]], key: str, v: float | None) -> float:
+    """Score d'un axe : linéaire, 0 au minimum, sans plafond (au-delà de 100 : mieux que tes meilleures semaines)."""
+    if v is None or key not in bounds:
+        return 0.0
+    worst, best = bounds[key]
+    return max(0.0, 100 * (v - worst) / (best - worst)) if best != worst else 0.0
+
+
 def radar_history(s: Store) -> dict:
-    """Valeurs et scores de chaque axe, semaine par semaine, plus aujourd'hui, il y a un mois et un an."""
+    """Valeurs et scores de chaque axe : semaine par semaine depuis le début, jour par jour sur la
+    dernière année, plus aujourd'hui, il y a un mois et il y a un an."""
     engine = engine_points(s)
     start = s.first_day + timedelta(days=WARMUP_DAYS)
-    days = []
+    weeks = []
     d = s.today
     while d >= start:
-        days.append(d)
+        weeks.append(d)
         d -= timedelta(days=7)
-    days.reverse()
+    weeks = weeks[::-1] or [s.today]
+    daily = [d for d in (s.ago(i) for i in range(DAILY_DAYS - 1, -1, -1)) if d >= start] or [s.today]
     marks = {"now": s.today, "month": s.ago(28), "year": s.ago(365)}
-    raw = {d: _axis_values(s, d, engine) for d in {*days, *[m for m in marks.values() if m >= start]}}
+    days = sorted({*weeks, *daily, *[m for m in marks.values() if m >= start]})
+    raw = {d: _axis_values(s, d, engine) for d in days}
 
     # valeurs manquantes (montre non portée, trop peu de sorties) : dernière valeur connue
     last: dict[str, float] = {}
-    for d in sorted(raw):
+    for d in days:
         for a in AXES:
             v = raw[d][a["key"]]
             if v is None:
@@ -90,27 +141,68 @@ def radar_history(s: Store) -> dict:
             else:
                 last[a["key"]] = v
 
-    bounds = {}
-    for a in AXES:
-        known = [(v[a["key"]], d) for d, v in raw.items() if v[a["key"]] is not None]
-        lo, hi = min(known), max(known)
-        bounds[a["key"]] = (hi, lo) if a.get("lower") else (lo, hi)  # (pire, meilleure)
-
-    def score(key: str, v: float | None) -> float:
-        (worst, _), (best, _) = bounds[key]
-        return clamp(100 * (v - worst) / (best - worst)) if v is not None and best != worst else 0.0
+    sc = scale(s, [raw[d] for d in weeks])
+    bounds = sc["axes"]
 
     def slice_at(d: date) -> dict:
-        scores = [round(score(a["key"], raw[d][a["key"]]), 1) for a in AXES]
+        scores = [round(score(bounds, a["key"], raw[d][a["key"]]), 1) for a in AXES]
         return {"date": d.isoformat(), "scores": scores, "level": round(statistics.fmean(scores), 1),
                 "values": [rnd(raw[d][a["key"]], a["digits"] or 0) for a in AXES]}
 
+    slices = {d: slice_at(d) for d in days}
     return {
-        "axes": [{**a, "best": rnd(bounds[a["key"]][1][0], a["digits"]), "best_date": bounds[a["key"]][1][1].isoformat(),
-                  "worst": rnd(bounds[a["key"]][0][0], a["digits"])} for a in AXES],
-        "slices": [slice_at(d) for d in days],
-        "marks": {k: slice_at(d) for k, d in marks.items() if d in raw},
+        "axes": [{**{k: v for k, v in a.items() if k != "span"},
+                  "zero": rnd(bounds[a["key"]][0], a["digits"]) if a["key"] in bounds else None,
+                  "hundred": rnd(bounds[a["key"]][1], a["digits"]) if a["key"] in bounds else None} for a in AXES],
+        "frozen_on": sc["frozen_on"],
+        "slices": [slices[d] for d in weeks],
+        "daily": [[slices[d]["date"], slices[d]["level"]] for d in daily],
+        "marks": {k: slices[d] for k, d in marks.items() if d in slices},
+        "best": max(slices.values(), key=lambda x: x["level"]),
     }
+
+
+def history(s: Store) -> dict:
+    """`radar_history`, calculé une fois et partagé entre les pages."""
+    return s.memo("radar", lambda: radar_history(s))
+
+
+# --- paliers : un personnage de la mythologie grecque tous les 10 points de niveau --------------
+
+TIERS = [
+    (0, "sisyphe", "Sisyphe", "mortels", "#8a95a6", "Tout commence par un rocher à pousser, encore et encore."),
+    (10, "icare", "Icare", "mortels", "#a7b3c4", "Celui qui ose s'élever, même avec des ailes toutes neuves."),
+    (20, "phidippides", "Phidippidès", "mortels", "#c4cedb", "Le messager dont la course a inspiré le marathon."),
+    (30, "ulysse", "Ulysse", "mortels", "#e1e8f1", "L'endurance du très long voyage."),
+    (40, "persee", "Persée", "heros", "#4c9dff", "Les sandales ailées : la foulée devient légère."),
+    (50, "atalante", "Atalante", "heros", "#35d7ff", "La coureuse que personne ne rattrapait."),
+    (60, "achille", "Achille", "heros", "#35f0b8", "« Aux pieds légers » : le plus rapide des héros."),
+    (70, "talos", "Talos", "heros", "#d0915a", "Le géant de bronze qui faisait trois fois le tour de la Crète chaque jour : un vrai ultra."),
+    (80, "heracles", "Héraclès", "heros", "#ff8a4a", "Douze travaux, aucun abandon."),
+    (90, "hermes", "Hermès", "dieux", "#ffd56a", "Le messager des dieux, le plus rapide de l'Olympe."),
+    (100, "zeus", "Zeus", "dieux", "#fff0b0", "Le sommet de l'Olympe : tous tes records égalés en même temps."),
+    (110, "atlas", "Atlas", "titans", "#a488ff", "Le Titan qui porte le ciel sur ses épaules."),
+    (120, "chronos", "Chronos", "titans", "#d68cff", "Le maître du temps."),
+]
+
+
+def _tier_at(level: float) -> int:
+    return max(i for i, t in enumerate(TIERS) if level >= t[0])
+
+
+def tiers(history: dict) -> dict:
+    """Palier du jour (selon le niveau actuel), palier débloqué (selon le record, jamais perdu) et étapes suivantes."""
+    now, best = history["marks"]["now"]["level"], history["best"]
+    earned = _tier_at(best["level"])
+    out = {"all": [{"level": t[0], "key": t[1], "name": t[2], "group": t[3], "color": t[4], "text": t[5]} for t in TIERS],
+           "earned": earned, "today": _tier_at(now), "level": now, "record": {"level": best["level"], "date": best["date"]}}
+    today = out["today"]
+    if today + 1 < len(TIERS):  # le palier au-dessus du niveau du jour
+        out["climb"] = {"index": today + 1, "level": TIERS[today + 1][0], "gap": rnd(TIERS[today + 1][0] - now, 1)}
+    if earned + 1 < len(TIERS):
+        target = TIERS[earned + 1][0]
+        out["next"] = {"index": earned + 1, "level": target, "from_record": rnd(target - best["level"], 1), "from_today": rnd(target - now, 1)}
+    return out
 
 
 # --- indice du jour ---------------------------------------------------------------------------
@@ -176,6 +268,36 @@ PHASES = {
 }
 
 
+# Zones de fraîcheur (fond moins fatigue), de la plus chargée à la plus reposée
+ZONES = {
+    "surcharge": ("Surcharge", "sous −30", "La fatigue dépasse largement ton fond : risque de blessure. Lève le pied quelques jours."),
+    "construction": ("Construction", "de −30 à −10", "Tu charges plus que d'habitude : c'est là que tu progresses, à condition de récupérer ensuite."),
+    "entretien": ("Entretien", "de −10 à 0", "Charge stable : tu entretiens ton fond sans vraiment le faire monter."),
+    "pret": ("Prêt à courir", "de 0 à +10", "Fatigue tombée, fond intact : tu es frais pour une course."),
+    "repos": ("Repos", "de +10 à +15", "Tu récupères : la fatigue a disparu, le fond tient encore."),
+    "desentrainement": ("Désentraînement", "au-delà de +15", "Si ça dure, ton fond commence à baisser. Quelques sorties régulières suffisent à relancer."),
+}
+
+
+def zone_of(tsb: float) -> str:
+    t = round(tsb)
+    return ("surcharge" if t < -30 else "construction" if t < -10 else "entretien" if t < 0
+            else "pret" if t <= 10 else "repos" if t <= 15 else "desentrainement")
+
+
+def zone(s: Store) -> dict:
+    """Zone de fraîcheur du jour, et depuis combien de jours elle dure."""
+    key = zone_of(s.fitness[-1]["tsb"])
+    days = 0
+    for f in reversed(s.fitness):
+        if zone_of(f["tsb"]) != key:
+            break
+        days += 1
+    label, span, text = ZONES[key]
+    return {"key": key, "label": label, "span": span, "text": text, "days": days,
+            "all": [{"key": k, "label": v[0], "span": v[1], "text": v[2]} for k, v in ZONES.items()]}
+
+
 def phase(s: Store) -> dict:
     now = s.fitness[-1]
     before = s.fitness[-29] if len(s.fitness) > 28 else s.fitness[0]
@@ -210,10 +332,11 @@ def phase(s: Store) -> dict:
         "key": key, "label": label, "tone": tone, "text": text, "idle_days": idle,
         "ctl": rnd(now["ctl"], 1), "atl": rnd(now["atl"], 1), "tsb": rnd(now["tsb"], 1), "ratio": rnd(now["ratio"], 2),
         "ctl_28d": rnd(before["ctl"], 1), "peak": {"ctl": rnd(top["ctl"], 1), "date": top["date"]},
+        "zone": zone(s),
     }
 
 
-# --- points à travailler, points forts --------------------------------------------------------
+# --- points à travailler (pour le mot du maître) ----------------------------------------------
 
 TARGETS = {"runs_per_week": 3, "easy_pct": 75, "sleep_h": 7.0, "bed_spread_min": 45, "decoupling": 5.0}
 SHOE_LIMIT_M = 700_000
@@ -296,19 +419,3 @@ def focus(s: Store) -> list[dict]:
             f"Selon Garmin : {detail}. Au-delà de 600 à 800 km, l'amorti n'est plus garanti.",
             "Change de paire, ou retire les anciennes dans Garmin Connect si c'est déjà fait.")
     return sorted(out, key=lambda f: f["progress"])
-
-
-def strengths(s: Store, history: dict) -> list[dict]:
-    """Ce qui va bien : axes proches du record personnel, et nets progrès sur un an."""
-    marks = history["marks"]
-    out = []
-    for i, a in enumerate(history["axes"]):
-        now = marks["now"]
-        if now["scores"][i] >= 75:
-            out.append({"key": a["key"], "label": a["label"], "value": now["values"][i], "unit": a["unit"],
-                        "score": round(now["scores"][i]), "text": f"à {now['scores'][i]:.0f} % de ton meilleur niveau"})
-        elif "year" in marks and now["scores"][i] - marks["year"]["scores"][i] >= 20:
-            gain = now["scores"][i] - marks["year"]["scores"][i]
-            out.append({"key": a["key"], "label": a["label"], "value": now["values"][i], "unit": a["unit"],
-                        "score": round(now["scores"][i]), "text": f"+{gain:.0f} points sur un an"})
-    return sorted(out, key=lambda x: -x["score"])

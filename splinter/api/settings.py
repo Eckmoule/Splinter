@@ -5,8 +5,11 @@ Stockés dans Data/dashboard.json (hors dépôt) et modifiés depuis l'interface
     {
       "races":  {"<activity_id>": {"name": "..."}},          # sorties mises en avant comme courses
       "goals":  [{"id", "name", "date", "distance_km", "d_plus_m", "main", "reference"}],
-      "lan":    {"enabled": false, "token": "..."}            # voir splinter.api.access
+      "lan":    {"enabled": false, "token": "..."},           # voir splinter.api.access
+      "scale":  {"frozen_on", "axes": {"<axe>": {"worst", "best"}}}   # échelle du niveau, voir splinter.api.form
     }
+
+Supprimer "scale" recalcule l'échelle du niveau (puis la fige de nouveau) au prochain affichage.
 """
 
 import json
@@ -91,6 +94,14 @@ def delete_goal(goal_id: str) -> list[dict]:
         data["goals"] = [g for g in data["goals"] if g["id"] != goal_id]
         save(data)
         return data["goals"]
+
+
+def set_scale(scale: dict) -> None:
+    """Fige l'échelle du niveau : les valeurs qui valent 0 et 100 sur chaque axe ne bougent plus ensuite."""
+    with _lock:
+        data = load()
+        data["scale"] = scale
+        save(data)
 
 
 def set_lan(enabled: bool) -> dict:

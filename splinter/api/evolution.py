@@ -186,7 +186,7 @@ def months(s: Store) -> list[dict]:
 
 
 def build(s: Store) -> dict:
-    history = form.radar_history(s)
+    history = form.history(s)
     fp = fixed_pace(s)
     engine = form.engine_points(s)
     model = fp.pop("model")
@@ -195,7 +195,7 @@ def build(s: Store) -> dict:
     return {
         "today": s.today.isoformat(), "first_day": s.first_day.isoformat(),
         "radar": {"axes": history["axes"], "slices": history["slices"], "now": history["marks"]["now"],
-                  "start_level": levels[0], "best": max(history["slices"], key=lambda x: x["level"])},
+                  "start_level": levels[0], "best": history["best"]},  # même record que le cockpit (meilleur jour)
         "then_now": then_now(s, adjusted, engine),
         "fixed_pace": fp,
         "engine": {"points": [[d, rnd(v, 3)] for d, v in engine], "trend": trend(engine, digits=3)},

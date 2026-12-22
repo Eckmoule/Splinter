@@ -127,29 +127,52 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
 
 ### Pages
 
-- **Cockpit** — où j'en suis maintenant : forme du jour, dernière nuit, radar comparé à moi-même, phase
-  d'entraînement, constantes du jour, points à travailler, dernières 48 h, prochaines missions.
-- **Odyssée** — tout ce qui a été fait : chaque sortie sur une double hélice, totaux, ceintures selon les
-  kilomètres, distance reportée sur le globe, énergie de chaque journée, années comparées, paliers, records.
-- **Évolution** — la progression : radar semaine par semaine, avant / maintenant, FC à allure fixe, distance
-  par battement, Fond / Fatigue / Fraîcheur, VO2max, volume, âge de forme, liens mesurés entre sommeil,
-  charge et performance.
-- **Missions** — chaque sortie en relief sur une carte 3D (cœur, allure, pente, altitude), survol du
-  parcours, profil, kilomètres, zones cardiaques ; objectifs à venir ; toutes les sorties avec recherche.
+- **Cockpit** — où j'en suis maintenant : forme du jour, dernière nuit, radar comparé à moi-même (il y a un
+  mois, il y a un an ou mon record, valeurs réelles et écarts), zone de fraîcheur, courbe du niveau sur
+  1 mois, 6 mois ou 1 an, « Toi contre toi » (mon fond face à celui de l'an dernier aux mêmes dates, duel
+  de la semaine, bilan de l'année), sorties de la semaine, prochaines missions.
+- **Odyssée** — tout ce qui a été fait : chaque sortie sur une double hélice, totaux, paliers de niveau (palier du jour selon le niveau actuel, record débloqué pour toujours)
+  (personnages de la mythologie, de Sisyphe à Chronos), distance reportée sur le globe, calories actives
+  empilées en pizzas mois par mois, années comparées, médailles, records.
+- **Évolution** — la progression : radar semaine par semaine (curseur, boutons et flèches du clavier),
+  avant / maintenant, FC à allure fixe, distance par battement, Fond / Fatigue / Fraîcheur, VO2max, volume,
+  âge de forme, liens mesurés entre sommeil, charge et performance.
+- **Missions** — chaque sortie en relief sur une carte 3D (cœur, allure, pente, altitude), lecture de la
+  sortie avec tableau de bord (FC, allure, pente, distance, temps) à ×0,25, ×0,5, ×1 ou ×2, profil,
+  kilomètres, zones cardiaques ; les autres sorties sur le même parcours, rejouées en parallèle et
+  comparées montée par montée ; toutes les sorties avec recherche.
 - **Territoire** — toutes les sorties sur une seule carte : passages, dénivelé, cœur, cases de 200 m
   explorées ; l'histoire se rejoue dans le temps.
-- **Santé** — relief des journées (FC, stress ou énergie sur 24 h), constantes depuis le premier jour,
-  horloge du sommeil, dernières nuits, semaine type.
+- **Santé** — météo intérieure de chaque jour (sommeil, énergie au réveil, stress, récupération), avec le
+  détail heure par heure d'une journée ; constantes depuis le premier jour et records ; sentinelle (cinq
+  capteurs de nuit comparés à leur normale, un simple signal et pas un avis médical) ; réservoir
+  d'énergie ; anneau d'activité (minutes de l'OMS) ; horloge biologique, dette de sommeil et dernières
+  nuits ; ce qui aide et ce qui nuit (habitudes comparées à leur contraire) ; relief des journées sur 24 h.
 
 Dans Missions, l'étoile met une sortie en avant comme course et le crayon la renomme. Les objectifs
-s'ajoutent et se modifient depuis Cockpit ou Missions. Ces réglages sont gardés dans `Data/dashboard.json`.
+s'ajoutent et se modifient depuis le Cockpit. Ces réglages sont gardés dans `Data/dashboard.json`.
 
 ### Calculs
 
 - **Charge** : TRIMP de Banister, depuis la FC seconde par seconde. Fond = moyenne pondérée sur 42 jours,
   Fatigue = sur 7 jours, Fraîcheur = Fond − Fatigue.
-- **Radar et niveau** : 0 = ma pire période, 100 = ma meilleure, depuis le début des données (fenêtres de
-  4 à 8 semaines). Aucune norme extérieure.
+- **Radar et niveau** : 0 = mes 5 % de semaines les plus faibles, 100 = mes 5 % les meilleures (fenêtres
+  de 4 à 8 semaines). Aucune norme extérieure. L'échelle est figée une fois pour toutes (clé `scale` de
+  `Data/dashboard.json`, enregistrée dès 26 semaines de données) : battre son record donne plus de 100,
+  sans changer ce que valaient les jours passés, et la progression reste linéaire, sans plafond. Supprimer
+  la clé `scale` recalcule l'échelle sur tout l'historique.
+- **Zones de fraîcheur** : sous −30 surcharge, −30 à −10 construction, −10 à 0 entretien, 0 à +10 prêt à
+  courir, +10 à +15 repos, au-delà désentraînement.
+- **Même parcours** : sorties dont le tracé, rééchantillonné, reste en moyenne à moins de 120 m de celui de
+  la sortie, départ et arrivée à moins de 400 m, distance à 12 % près. Elles sont comparées par montée, ou par
+  tiers du parcours quand il n'y en a pas.
+- **Météo intérieure** : note de 0 à 100 (sommeil 30 %, énergie au réveil 25 %, calme 20 %, récupération
+  25 %, HRV et FC repos comparées à leur normale des 60 jours précédents).
+- **Sentinelle** : un capteur s'écarte quand il dépasse sa normale des 30 nuits précédentes (température
+  +0,6 °C, respiration +1/min, SpO2 −2 points, FC repos +4 bpm, HRV −15 %, ou 2,5 fois sa dispersion) ;
+  elle s'allume quand au moins deux s'écartent la même nuit.
+- **Ce qui aide, ce qui nuit** : test de Welch, au moins 12 jours de chaque côté et t ≥ 2,5. Ce sont des
+  corrélations, pas des causes.
 - **FC à allure fixe, distance par battement** : mesurées sur le plat, entre la 5e et la 60e minute ; la FC
   est ramenée à 15 °C.
 - **Terrain** : selon le D+ par kilomètre (plat sous 10 m, montagne à partir de 25 m), sans tenir compte

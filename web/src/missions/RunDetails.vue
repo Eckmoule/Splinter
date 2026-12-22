@@ -6,7 +6,6 @@ import { THERMAL, css, gradient, ramp } from '../lib/colors'
 import { clock, duration, num, pace, signed } from '../lib/format'
 import Chart from '../ui/Chart.vue'
 import HudPanel from '../ui/HudPanel.vue'
-import Icon from '../ui/Icon.vue'
 import InfoTip from '../ui/InfoTip.vue'
 
 const props = defineProps({ run: Object })
@@ -53,11 +52,6 @@ const zones = computed(() => {
   const total = props.run.zones_s.reduce((a, b) => a + (b ?? 0), 0) || 1
   return props.run.zones_s.map((s, i) => ({ name: ZONES[i], color: ZONE_COLORS[i], s: s ?? 0, pct: (100 * (s ?? 0)) / total })).reverse()
 })
-const nth = (n) => (n === 1 ? '1re' : `${n}e`)
-const ranks = computed(() => {
-  const r = props.run.rank
-  return [['route', 'plus longue', r.km], ['mont', 'en dénivelé', r.d_plus], ['feu', 'plus intense', r.load]].map(([icon, label, n]) => ({ icon, label, n, top: n <= 10, text: nth(n), share: 100 * (1 - (n - 1) / r.of) }))
-})
 const drift = computed(() => props.run.decoupling)
 const laps = computed(() => {
   const all = props.run.laps.filter((l) => l.distance_m > 60 && l.timer_s > 10)
@@ -78,11 +72,6 @@ const laps = computed(() => {
       <ul class="zones">
         <li v-for="z in zones" :key="z.name"><span class="muted">{{ z.name }}</span><i><u :style="{ width: `${z.pct}%`, background: z.color, boxShadow: `0 0 14px ${z.color}` }" /></i><b class="num">{{ duration(z.s) }}</b></li>
       </ul>
-    </HudPanel>
-    <HudPanel title="Dans ton histoire" :delay="140">
-      <ul class="ranks">
-        <li v-for="r in ranks" :key="r.label" :class="{ top: r.top }"><Icon :name="r.icon" :size="20" /><strong class="num">{{ r.text }}</strong><span class="small muted">{{ r.label }}<br><span class="faint">sur {{ num(run.rank.of) }} sorties</span></span></li>
-      </ul>
       <p v-if="drift != null" class="small muted drift">Dérive cardiaque : <b class="num" :class="drift > 8 ? 'watch' : 'up'">{{ signed(drift, 1) }} %</b>
         <InfoTip label="Dérive cardiaque">Entre la première et la seconde moitié, ton cœur a dû battre plus vite pour la même allure. En dessous de 5 %, ton endurance tient bien la durée ; la chaleur et le dénivelé l'augmentent.</InfoTip></p>
       <p v-if="run.reference_for.length" class="small muted">Référence à battre pour {{ run.reference_for.join(', ') }}.</p>
@@ -98,13 +87,10 @@ const laps = computed(() => {
 
 <style scoped>
 .scale { display: flex; align-items: center; gap: 8px; white-space: nowrap; } .scale i { width: 90px; height: 6px; border-radius: 6px; }
-.zones, .ranks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.zones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .zones li { display: grid; grid-template-columns: 104px 1fr 72px; align-items: center; gap: 12px; font-size: 14px; }
 .zones i { height: 9px; border-radius: 9px; background: rgba(126, 203, 255, 0.09); } .zones u { display: block; height: 100%; min-width: 2px; border-radius: inherit; }
 .zones b { font-weight: 500; text-align: right; }
-.ranks { flex-direction: row; justify-content: space-between; } .ranks li { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; line-height: 1.3; }
-.ranks strong { font-size: 27px; font-weight: 500; line-height: 1.1; } .ranks span.small { grid-column: 1 / -1; } .ranks svg { color: var(--ink-3); }
-.ranks .top strong, .ranks .top svg { color: var(--gold); text-shadow: 0 0 24px color-mix(in srgb, var(--gold) 60%, transparent); }
 .drift { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; } .drift b { font-size: 16px; font-weight: 600; }
 .laps { display: flex; align-items: flex-end; gap: 3px; height: 150px; }
 .laps span { position: relative; height: 100%; min-width: 4px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; overflow: hidden; }

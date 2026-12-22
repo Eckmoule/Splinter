@@ -1,11 +1,12 @@
-"""Page Santé : historique quotidien complet, nuits détaillées, courbes sur 24 h."""
+"""Page Santé : météo intérieure, constantes, sentinelle, énergie, sommeil, activité, constats, courbes sur 24 h.
+Les calculs sont dans `body`."""
 
 import base64
 import json
-import statistics
-from datetime import date
+from datetime import date, timedelta
 
-from splinter.api.store import Store, connect, each_day, mean, rnd
+from splinter.api import body
+from splinter.api.store import Store, connect, each_day, rnd
 from splinter.intraday import BINS, MISSING, RECALL_TRIES
 
 SERIES = {
@@ -14,7 +15,6 @@ SERIES = {
     "respiration": 1, "spo2": 1, "skin_temp_dev_c": 1, "moderate_min": 0, "vigorous_min": 0,
 }
 WORN_STEPS = 2000     # en dessous, la montre n'a sans doute pas été portée de la journée
-RHYTHM_NIGHTS = 90    # nuits comparées pour les horaires de sommeil
 QUARTERS = 96         # courbes sur 24 h : un point par quart d'heure
 MIN_MEASURED = 0.35   # part minimale de la journée pour être affichée
 
@@ -39,23 +39,6 @@ def _facts(s: Store) -> list[dict]:
     return out
 
 
-def _rhythm(s: Store) -> dict:
-    """Horaires de sommeil des premières et des dernières nuits : moyenne, régularité, décalage du week-end."""
-    nights = [(date.fromisoformat(d), h) for d, h in sorted(s.days.items()) if h.get("bed_min") is not None]
-
-    def stats(some: list) -> dict | None:
-        if len(some) < RHYTHM_NIGHTS // 3:
-            return None
-        # nuit « de week-end » : réveil un samedi ou un dimanche
-        bed = lambda weekend: mean([h["bed_min"] for d, h in some if (d.weekday() >= 5) == weekend])  # noqa: E731
-        return {"bed": rnd(mean([h["bed_min"] for _, h in some])), "wake": rnd(mean([h["wake_min"] for _, h in some])),
-                "bed_week": rnd(bed(False)), "bed_weekend": rnd(bed(True)),
-                "spread": rnd(statistics.pstdev([h["bed_min"] for _, h in some])), "n": len(some)}
-
-    enough = len(nights) >= 2 * RHYTHM_NIGHTS
-    return {"then": stats(nights[:RHYTHM_NIGHTS]) if enough else None, "now": stats(nights[-RHYTHM_NIGHTS:])}
-
-
 def _run_slot(s: Store, r: dict) -> list:
     """[jour depuis le début, km, minute de départ, durée en minutes, identifiant]"""
     hour, minute = r["start"][11:16].split(":")
@@ -73,7 +56,43 @@ def build(s: Store) -> dict:
                 nights.append({"date": r["date"], "start_local_ms": detail["start_local_ms"], "minutes": detail["minutes"],
                                "stages": detail["stages"], "score": h.get("sleep_score"), "sleep_s": h.get("sleep_s")})
     return {"today": s.today.isoformat(), "start": s.first_day.isoformat(), "n": len(days), "series": series, "nights": nights,
-            "facts": _facts(s), "rhythm": _rhythm(s), "runs": [_run_slot(s, r) for r in s.runs]}
+            "facts": _facts(s), "runs": [_run_slot(s, r) for r in s.runs],
+            "weather": body.weather_page(s), "sentinel": body.sentinel(s), "energy": body.energy(s, _recent_curves(s)),
+            "clock": body.clock(s), "activity": body.activity(s), "insights": body.insights(s)}
+
+
+def _recent_curves(s: Store) -> dict[str, tuple]:
+    """Stress et Body Battery des derniers jours mesurés, tranche par tranche (pour savoir ce qui vide la batterie)."""
+    if "intraday" not in s.tables:
+        return {}
+    since = (s.today - timedelta(days=body.CAUSE_DAYS + 7)).isoformat()
+    with connect() as db:
+        return {r["date"]: (r["stress"], r["bb"]) for r in db.execute("SELECT date, stress, bb FROM intraday WHERE date >= ? AND bb IS NOT NULL", (since,))}
+
+
+def day(s: Store, iso: str) -> dict | None:
+    """Une journée heure par heure : FC, stress et Body Battery (tranches de 5 min), sommeil, sorties, météo."""
+    d = date.fromisoformat(iso)
+    if not s.first_day <= d <= s.today:
+        return None
+    h = s.days.get(iso) or {}
+    with connect() as db:
+        row = db.execute("SELECT hr, stress, bb FROM intraday WHERE date=?", (iso,)).fetchone() if "intraday" in s.tables else None
+        night = db.execute("SELECT value FROM sleep_detail WHERE date=?", (iso,)).fetchone() if "sleep_detail" in s.tables else None
+    curve = lambda blob: [None if v == MISSING else v for v in blob] if blob else None  # noqa: E731
+    stages = None
+    if night:
+        detail = json.loads(night["value"])
+        stages = {"start_local_ms": detail["start_local_ms"], "minutes": detail["minutes"], "stages": detail["stages"]}
+    nxt = s.days.get((d + timedelta(days=1)).isoformat()) or {}
+    keys = ("sleep_score", "sleep_s", "deep_s", "rem_s", "stress_avg", "bb_wake", "bb_high", "bb_low", "rhr", "hrv_night",
+            "steps", "active_kcal", "moderate_min", "vigorous_min", "respiration", "spo2", "skin_temp_dev_c")
+    acts = [{"id": a["id"], "name": a["name"], "run": a["run"], "km": rnd(a["km"], 1), "minutes": rnd(a["elapsed_s"] / 60),
+             "start": int(a["start"][11:13]) * 60 + int(a["start"][14:16])} for a in s.activities if a["date"] == iso and a.get("start")]
+    return {"date": iso, "weather": body.weather(s)["days"][(d - s.first_day).days], "summary": {k: h.get(k) for k in keys},
+            "bed_min": h.get("bed_min"), "wake_min": h.get("wake_min"), "next_bed_min": nxt.get("bed_min"),
+            "hr": curve(row["hr"]) if row else None, "stress": curve(row["stress"]) if row else None, "bb": curve(row["bb"]) if row else None,
+            "night": stages, "activities": acts, "signals": body.sentinel_flags(s).get(iso, [])}
 
 
 def landscape(s: Store, metric: str) -> dict:

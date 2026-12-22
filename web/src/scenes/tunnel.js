@@ -5,7 +5,9 @@ import { THREE, color, createStage, dust, glowMaterial, glowSprite, line, ramp }
 const LENGTH = 21
 const R = 2.9
 const FLOOR = -R - 0.55
-const radius = (score) => R * (0.08 + 0.92 * (score / 100))
+// au-delà de 100, le cristal déborde de moins en moins vite (le score lui-même n'a pas de plafond)
+const reach = (score) => (score <= 100 ? score / 100 : 1 + 0.22 * (1 - Math.exp(-(score - 100) / 45)))
+const radius = (score) => R * (0.08 + 0.92 * reach(score))
 export const LEVELS = ['#3a3cff', '#22a7ee', '#35f0b8', '#d8ff5c']
 
 /** `slices` : [{ scores[] }] dans l'ordre du temps ; `races` : positions (0 à 1) à marquer. */

@@ -87,6 +87,7 @@ class Store:
         self.fitness_by_day = {f["date"]: f for f in self.fitness}
         self.vo2 = self._vo2()
         self.by_id = {a["id"]: a for a in self.activities}
+        self._memo: dict = {}
 
     # --- lecture ------------------------------------------------------------------------------
 
@@ -206,6 +207,12 @@ class Store:
         return sorted({**per_run, **daily}.items())
 
     # --- accès ---------------------------------------------------------------------------------
+
+    def memo(self, key: str, build):
+        """Calcul partagé entre les pages (par exemple l'historique du radar), fait une fois par version des données."""
+        if key not in self._memo:
+            self._memo[key] = build()
+        return self._memo[key]
 
     def ago(self, days: int) -> date:
         return self.today - timedelta(days=days)

@@ -1,7 +1,7 @@
 <script setup>
 import { PAGES, current } from '../lib/router'
 import Icon from '../ui/Icon.vue'
-import BeltBadge from './BeltBadge.vue'
+import TierBadge from './TierBadge.vue'
 </script>
 
 <template>
@@ -22,7 +22,7 @@ import BeltBadge from './BeltBadge.vue'
         </a>
       </li>
     </ul>
-    <BeltBadge class="belt-slot" />
+    <TierBadge class="belt-slot" />
   </nav>
 </template>
 

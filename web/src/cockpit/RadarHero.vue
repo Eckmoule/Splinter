@@ -1,13 +1,16 @@
 <script setup>
-// Radar de forme en 3D : toi maintenant, comparé à toi-même à un autre moment.
+// Radar de forme en 3D : toi maintenant, comparé à toi-même à un autre moment, avec le détail des valeurs dessous.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { day, fixed, num } from '../lib/format'
 import { radarScene } from '../scenes/radar'
 import CountUp from '../ui/CountUp.vue'
 import InfoTip from '../ui/InfoTip.vue'
 import Segmented from '../ui/Segmented.vue'
+import TierIcon from '../ui/TierIcon.vue'
 
-const props = defineProps({ radar: Object })
+const props = defineProps({ radar: Object, tiers: Object })
+const tier = computed(() => props.tiers && props.tiers.all[props.tiers.today])
+const unlocked = computed(() => props.tiers && props.tiers.all[props.tiers.earned])
 const stageEl = ref(null)
 const labelEls = ref([])
 const compare = ref('year')
@@ -19,8 +22,16 @@ const choices = computed(() => [
 ])
 const other = computed(() => (compare.value === 'best' ? props.radar.best : props.radar.marks[compare.value]))
 const now = computed(() => props.radar.marks.now)
-const show = (i) => (props.radar.axes[i].digits ? fixed(now.value.values[i], props.radar.axes[i].digits) : num(now.value.values[i]))
-const gap = (i) => Math.round(now.value.scores[i] - other.value.scores[i])
+const show = (i, v) => (props.radar.axes[i].digits ? fixed(v, props.radar.axes[i].digits) : num(v))
+const help = (a, i) => `${a.help}${i != null && now.value.scores[i] > 100 ? ` Note sur l'axe : ${num(now.value.scores[i])}, au-dessus de tes meilleures semaines.` : ''}${a.zero != null ? ` Échelle : 0 = ${num(a.zero, a.digits)}, 100 = ${num(a.hundred, a.digits)}${a.unit && !a.unit.startsWith('/') ? ` ${a.unit}` : ''}.` : ''}`
+/** Écart en vraies unités ; `good` : vrai si c'est mieux (la FC repos compte à l'envers), null si c'est pareil. */
+const gaps = computed(() => props.radar.axes.map((a, i) => {
+  const [x, y] = [now.value.values[i], other.value.values[i]]
+  if (x == null || y == null) return { text: '–', good: null }
+  const d = Math.round((x - y) * 10 ** a.digits) / 10 ** a.digits
+  return { text: d ? `${d > 0 ? '+' : '−'}${show(i, Math.abs(d))}` : '=', good: d === 0 ? null : (d > 0) !== !!a.lower }
+}))
+const when = computed(() => (compare.value === 'best' ? `ton record, le ${day(props.radar.best.date)}` : `le ${day(other.value.date)}`))
 
 let scene = null
 onMounted(() => {
@@ -35,40 +46,83 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
 </script>
 
 <template>
-  <div class="hero">
-    <div ref="stageEl" class="stage" role="img" :aria-label="`Radar de forme, niveau ${now.level} sur 100`">
-      <div v-for="(a, i) in radar.axes" :key="a.key" ref="labelEls" class="axis" :title="a.help">
-        <span>{{ a.label }}</span>
-        <b class="num">{{ show(i) }}<small>{{ a.unit }}</small></b>
-        <em class="num" :class="gap(i) > 2 ? 'up' : gap(i) < -2 ? 'down' : 'faint'">{{ gap(i) > 0 ? '▲' : gap(i) < 0 ? '▼' : '=' }} {{ Math.abs(gap(i)) }}</em>
+  <div class="radar">
+    <div class="hero">
+      <div ref="stageEl" class="stage" role="img" :aria-label="`Radar de forme, niveau ${num(now.level, 1)}`">
+        <div v-for="(a, i) in radar.axes" :key="a.key" ref="labelEls" class="axis" :class="{ top: now.scores[i] > 100 }" :title="help(a, i)">
+          <span>{{ a.label }}</span>
+          <b class="num">{{ show(i, now.values[i]) }}<small>{{ a.unit }}</small></b>
+          <em v-if="now.scores[i] > 100" class="small">★ mieux que tes meilleures semaines</em>
+        </div>
+      </div>
+      <div class="level">
+        <span class="eyebrow">Niveau <InfoTip label="Comment est calculé le niveau">
+          Ton niveau est la moyenne de huit axes, et chacun te compare à toi-même. <b>0</b> = le niveau de tes 5 % de semaines les plus faibles, <b>100</b> = celui de tes 5 % de meilleures semaines<template v-if="radar.frozen_on"> (échelle figée le {{ day(radar.frozen_on) }} : le passé ne bouge plus)</template>.
+          Au-delà de 100, tu fais mieux que tes meilleures semaines : la progression est linéaire et sans plafond.<br><br>
+          Endurance : charge de fond sur 42 jours. Volume et dénivelé : moyenne par semaine sur 6 semaines. VO2max, FC repos, HRV et sommeil : moyennes sur 4 semaines. Rendement : médiane sur 8 semaines. Survole un axe pour son échelle.
+        </InfoTip></span>
+        <strong class="grad"><CountUp :value="now.level" :ms="1900" /></strong>
+        <span class="small muted">ton record : <b>{{ num(radar.best.level) }}</b>, le {{ day(radar.best.date) }}</span>
+        <a v-if="tier" class="tier" href="#/odyssee" :title="`${tier.text} Palier débloqué avec ton record : ${unlocked.name}.`" :style="{ '--c': tier.color }">
+          <TierIcon :tier="tier" :size="40" />
+          <span>
+            <small class="faint">Palier du jour</small>
+            <b>{{ tier.name }}</b>
+            <small v-if="tiers.climb" class="faint">{{ tiers.all[tiers.climb.index].name }} à {{ tiers.climb.level }}<template v-if="unlocked !== tier"> · record : {{ unlocked.name }}</template></small>
+          </span>
+        </a>
+      </div>
+      <div class="cmp">
+        <span class="small faint"><i :style="{ background: COLORS[compare] }" />Comparé à</span>
+        <Segmented v-model="compare" :options="choices" label="Comparer le radar" />
       </div>
     </div>
-    <div class="level">
-      <span class="eyebrow">Niveau <InfoTip label="Comment lire le radar">Chaque axe te compare à toi-même : 0 = ta pire période, 100 = ta meilleure depuis le début. Le niveau est la moyenne des huit axes. Survole un axe pour sa définition.</InfoTip></span>
-      <strong class="grad"><CountUp :value="now.level" :ms="1900" /></strong>
-      <span class="small muted">ton record : <b>{{ num(radar.best.level) }}</b>, le {{ day(radar.best.date) }}</span>
-    </div>
-    <div class="cmp">
-      <span class="small faint"><i :style="{ background: COLORS[compare] }" />Comparé à</span>
-      <Segmented v-model="compare" :options="choices" label="Comparer le radar" />
+    <div class="table" :style="{ '--ghost': COLORS[compare] }">
+      <p class="small faint">Aujourd'hui, comparé à {{ when }}</p>
+      <ul>
+        <li v-for="(a, i) in radar.axes" :key="a.key" :title="help(a)">
+          <span class="muted">{{ a.label }}</span>
+          <b class="num">{{ show(i, now.values[i]) }} <small>{{ a.unit }}</small></b>
+          <span class="was num">avant : {{ show(i, other.values[i]) }}</span>
+          <em class="num" :class="gaps[i].good === true ? 'up' : gaps[i].good === false ? 'down' : 'faint'">{{ gaps[i].text }}</em>
+        </li>
+      </ul>
     </div>
   </div>
 </template>
 
 <style scoped>
-.hero { position: relative; height: 100%; min-height: clamp(520px, 64vh, 820px); }
+.radar { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+.hero { position: relative; flex: 1; min-height: clamp(500px, 58vh, 760px); }
 .stage { position: absolute; inset: 0; }
 .stage :deep(canvas) { mask-image: radial-gradient(ellipse 68% 64% at 50% 52%, #000 62%, transparent); }
 .axis { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.15; white-space: nowrap; cursor: help; text-shadow: 0 2px 10px #000; padding: 4px 8px; }
 .axis span { font-size: 13px; color: var(--ink-2); }
 .axis b { font-size: 23px; font-weight: 500; color: var(--ink); }
 .axis small { font-size: 12px; font-weight: 400; color: var(--ink-3); margin-left: 3px; }
-.axis em { font-style: normal; font-size: 12px; }
+.axis em { font-style: normal; font-size: 11.5px; color: var(--gold); }
+.axis.top b { color: var(--gold); text-shadow: 0 0 16px color-mix(in srgb, var(--gold) 60%, transparent); }
 .level { position: absolute; left: 8px; top: 0; display: flex; flex-direction: column; pointer-events: none; }
 .level > * { pointer-events: auto; }
+.tier { display: flex; align-items: center; gap: 10px; margin-top: 12px; text-decoration: none; width: fit-content; }
+.tier span { display: flex; flex-direction: column; line-height: 1.25; }
+.tier b { font-size: 19px; font-weight: 500; color: var(--c); text-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent); }
+.tier small { font-size: 12px; }
 .level .eyebrow { display: flex; align-items: center; gap: 4px; }
 .level strong { font-size: 84px; line-height: 0.95; font-weight: 600; font-stretch: 100%; letter-spacing: -0.02em; }
 .cmp { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cmp i { display: inline-block; width: 18px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; box-shadow: 0 0 8px currentColor; }
-@media (max-width: 860px) { .hero { min-height: 480px; } .level strong { font-size: 56px; } .axis b { font-size: 16px; } .axis span { font-size: 11px; } .axis small { display: none; } }
+.table { padding: 12px 16px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(6, 13, 23, 0.72); }
+.table p { margin-bottom: 8px; }
+.table p::before { content: ''; display: inline-block; width: 14px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; background: var(--ghost); box-shadow: 0 0 8px var(--ghost); }
+ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 18px; }
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; cursor: help; min-width: 0; }
+li > span:first-child { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li b { font-weight: 500; font-size: 18px; text-align: right; white-space: nowrap; }
+li small { font-size: 11.5px; color: var(--ink-3); font-weight: 400; }
+.was { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+li em { font-style: normal; font-size: 13.5px; text-align: right; white-space: nowrap; }
+@media (max-width: 1500px) { ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .hero { min-height: 460px; } .level strong { font-size: 56px; } .tier { margin-top: 6px; } .tier small:last-child { display: none; } .axis b { font-size: 16px; } .axis span { font-size: 11px; } .axis small, .axis em { display: none; } }
+@media (max-width: 480px) { ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

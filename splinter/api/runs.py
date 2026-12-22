@@ -1,10 +1,10 @@
-"""Page Missions : courses passées et à venir, détail d'une sortie (tracé, profil, temps forts)."""
+"""Page Missions : toutes les sorties, détail d'une sortie (tracé, profil, temps forts) et sorties sur le même parcours."""
 
+import bisect
 import json
 import math
 
 from splinter import tracks
-from splinter.api import cockpit
 from splinter.api.store import Store, connect, rnd
 
 THUMB_POINTS = 48           # silhouette des sorties dans la galerie
@@ -13,6 +13,18 @@ GRADE_WINDOW_M = 60         # pente lissée sur cette distance
 PACE_WINDOW_M = 80
 CLIMB_WINDOW_M = 500
 MOVING_SPEED = 0.6
+
+ROUTE_POINTS = 64           # tracé ramené à 64 points régulièrement espacés pour comparer deux parcours
+ROUTE_GAP_M = 120           # écart moyen maximal entre deux tracés « identiques »
+ROUTE_START_M = 400         # départs et arrivées à moins de 400 m
+ROUTE_KM = 0.12             # distances à ±12 %
+ROUTE_MAX = 12              # sorties comparées au plus (les plus récentes)
+GHOST_POINTS = 400          # points envoyés par sortie comparée, pour la rejouer en parallèle
+CLIMB_STEP_M = 25
+CLIMB_MIN_M = 30            # une montée : au moins 30 m de gain...
+CLIMB_GRADE = 0.035         # ... à 3,5 % de moyenne
+CLIMB_DIP_M = 10            # une descente de plus de 10 m termine la montée
+CLIMB_MAX = 6
 
 
 def _thumb(line: list) -> list[list[int]]:
@@ -48,8 +60,7 @@ def build(s: Store) -> dict:
     for a in reversed(s.activities):
         if a["foot"] and a["id"] in lines:
             items.append({**summary(a), "thumb": _thumb(lines[a["id"]])})
-    return {"today": s.today.isoformat(), "runs": items, "races": [r["id"] for r in items if r["race"]],
-            "missions": cockpit.missions(s), "goals": s.settings["goals"]}
+    return {"today": s.today.isoformat(), "runs": items, "races": [r["id"] for r in items if r["race"]]}
 
 
 # --- détail d'une sortie --------------------------------------------------------------------------
@@ -136,11 +147,124 @@ def detail(s: Store, activity_id: int) -> dict | None:
         grade, pace = _smooth(track)
         out["track"] = {**{k: track[k] for k in ("t", "lat", "lon", "alt", "dist", "hr")}, "grade": grade, "pace": pace}
         out["highlights"] = _highlights(track, grade, splits)
-    out["rank"] = _rank(s, a)
+        out["hr_zones"] = {"easy": s.easy_hr, "threshold": s.threshold_hr}
+        out["route"] = same_route(s, a, track)
     return out
 
 
-def _rank(s: Store, a: dict) -> dict:
-    """Place de la sortie dans l'historique, par distance, dénivelé et effort."""
-    place = lambda key: 1 + sum(1 for r in s.runs if (r[key] or 0) > (a[key] or 0))  # noqa: E731
-    return {"of": len(s.runs), "km": place("km"), "d_plus": place("d_plus"), "load": place("load")}
+# --- sorties sur le même parcours ----------------------------------------------------------------
+
+def _resample(line: list) -> list[tuple[float, float]] | None:
+    """Tracé simplifié [[lon, lat, ...], ...] ramené à ROUTE_POINTS points espacés régulièrement le long du parcours."""
+    if len(line) < 2:
+        return None
+    cum = [0.0]
+    for p, q in zip(line, line[1:]):
+        cum.append(cum[-1] + tracks.haversine(p[1], p[0], q[1], q[0]))
+    total = cum[-1]
+    if total < 200:
+        return None
+    out, j = [], 0
+    for k in range(ROUTE_POINTS):
+        target = total * k / (ROUTE_POINTS - 1)
+        while j < len(cum) - 2 and cum[j + 1] < target:
+            j += 1
+        f = (target - cum[j]) / ((cum[j + 1] - cum[j]) or 1)
+        out.append((line[j][0] + f * (line[j + 1][0] - line[j][0]), line[j][1] + f * (line[j + 1][1] - line[j][1])))
+    return out
+
+
+def _gap(a: list, b: list) -> float:
+    """Écart moyen (m) entre deux tracés rééchantillonnés, point à point, dans le même sens."""
+    k = math.cos(math.radians(a[0][1]))
+    return sum(math.hypot((p[0] - q[0]) * 111_320 * k, (p[1] - q[1]) * 110_540) for p, q in zip(a, b)) / len(a)
+
+
+def _climbs(dist: list, alt: list) -> list[dict]:
+    """Montées franches du parcours : [{from_m, to_m, gain}], les plus grosses, dans l'ordre."""
+    pts = [(d, h) for d, h in zip(dist, alt) if d is not None and h is not None]
+    if len(pts) < 2:
+        return []
+    xs = [k * CLIMB_STEP_M for k in range(int(pts[-1][0] // CLIMB_STEP_M) + 1)]
+    ds = [p[0] for p in pts]
+    a = []
+    for x in xs:
+        i = min(max(1, bisect.bisect_left(ds, x)), len(pts) - 1)
+        (d0, h0), (d1, h1) = pts[i - 1], pts[i]
+        a.append(h0 + (h1 - h0) * ((x - d0) / ((d1 - d0) or 1)))
+    found = []
+
+    def close(lo: int, hi: int) -> None:
+        gain = a[hi] - a[lo]
+        if gain >= CLIMB_MIN_M and gain / max(1, xs[hi] - xs[lo]) >= CLIMB_GRADE:
+            found.append({"from_m": xs[lo], "to_m": xs[hi], "gain": rnd(gain)})
+
+    start = peak = 0
+    for i in range(1, len(a)):
+        if a[i] > a[peak]:
+            peak = i
+        elif a[peak] - a[i] > CLIMB_DIP_M:
+            close(start, peak)
+            start = peak = i
+        elif a[i] < a[start]:
+            start = peak = i
+    close(start, peak)
+    return sorted(sorted(found, key=lambda c: -c["gain"])[:CLIMB_MAX], key=lambda c: c["from_m"])
+
+
+def _segment_hr(track: dict, lo: float, hi: float) -> int | None:
+    beats = [h for d, h in zip(track["dist"], track["hr"]) if d is not None and lo <= d <= hi and h]
+    return rnd(sum(beats) / len(beats)) if len(beats) >= 10 else None
+
+
+def _ghost(track: dict) -> dict:
+    """Temps, distance et FC allégés : de quoi placer la sortie à chaque instant d'une lecture en parallèle."""
+    idx = [i for i, d in enumerate(track["dist"]) if d is not None]
+    step = max(1, math.ceil(len(idx) / GHOST_POINTS))
+    keep = [*idx[::step], idx[-1]]
+    return {"t": [track["t"][i] for i in keep], "d": [rnd(track["dist"][i]) for i in keep], "hr": [track["hr"][i] or 0 for i in keep]}
+
+
+def same_route(s: Store, a: dict, track: dict) -> dict | None:
+    """Les autres sorties à pied sur le même parcours (ou presque), avec la FC dans chaque montée."""
+    shapes = s.memo("route-shapes", lambda: _shapes(s))
+    mine = shapes.get(a["id"])
+    if not mine:
+        return None
+    found = []
+    for b in s.activities:
+        other = shapes.get(b["id"])
+        if b["id"] == a["id"] or not b["foot"] or not other or abs(b["km"] - a["km"]) > ROUTE_KM * a["km"]:
+            continue
+        if _gap(mine[:1], other[:1]) > ROUTE_START_M or _gap(mine[-1:], other[-1:]) > ROUTE_START_M:
+            continue
+        gap = _gap(mine, other)
+        if gap <= ROUTE_GAP_M:
+            found.append((b, gap))
+    if not found:
+        return None
+    found = sorted(found, key=lambda x: x[0]["date"], reverse=True)[:ROUTE_MAX]
+    total = next(d for d in reversed(track["dist"]) if d is not None) or 1
+    # tronçons comparés : les montées franches, ou à défaut (parcours plat) les trois tiers du parcours
+    sections = [{**c, "kind": "climb"} for c in _climbs(track["dist"], track["alt"])] or \
+        [{"from_m": rnd(total * k / 3), "to_m": rnd(total * (k + 1) / 3), "gain": None, "kind": "third"} for k in range(3)]
+    with connect() as db:
+        others = {b["id"]: tracks.load(db, b["id"]) for b, _ in found}
+
+    def row(b: dict, t: dict, gap: float | None) -> dict:
+        end = next((d for d in reversed(t["dist"]) if d is not None), None) or 1
+        scale = end / total  # même montée, rapportée à la longueur de cette sortie
+        return {"id": b["id"], "date": b["date"], "name": b["name"], "km": rnd(b["km"], 2), "d_plus": rnd(b["d_plus"]),
+                "elapsed_s": rnd(b["elapsed_s"]), "avg_hr": rnd(b["avg_hr"]), "gap_m": rnd(gap) if gap is not None else None,
+                "hr": [_segment_hr(t, c["from_m"] * scale, c["to_m"] * scale) for c in sections]}
+
+    runs = [{**row(b, others[b["id"]], gap), "replay": _ghost(others[b["id"]])} for b, gap in found if others.get(b["id"])]
+    me = row(a, track, None)
+    record = min([me, *runs], key=lambda r: r["elapsed_s"] or math.inf)
+    return {"sections": sections, "me": me, "runs": runs, "record": {"id": record["id"], "date": record["date"], "elapsed_s": record["elapsed_s"]}}
+
+
+def _shapes(s: Store) -> dict[int, list]:
+    with connect() as db:
+        lines = _lines(db) if "tracks" in s.tables else {}
+    return {i: shape for i, line in lines.items() if (shape := _resample(line))}

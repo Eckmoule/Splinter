@@ -96,7 +96,7 @@ const open = () => { if (!riding.value && scene?.picked != null) go(`missions/${
 </template>
 
 <style scoped>
-.hero { grid-column: 1 / -1; position: relative; height: clamp(500px, 66vh, 860px); margin: -8px -10px 0; }
+.hero { grid-column: 1 / -1; position: relative; height: clamp(500px, 66vh, 860px); margin: -8px -10px 0; overflow-x: clip; } /* les dates au bord de la spirale ne débordent pas de la page */
 .stage { position: absolute; inset: 0; }
 .stage :deep(canvas) { mask-image: linear-gradient(90deg, transparent, #000 12% 92%, transparent), linear-gradient(transparent 3%, #000 30% 72%, transparent 97%); mask-composite: intersect; }
 .date, .flag { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; }

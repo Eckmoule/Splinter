@@ -5,7 +5,9 @@ import { THREE, circle, color, createStage, dust, glowMaterial, glowSprite, line
 const R = 3
 const PITCH = 0.74 // inclinaison de la caméra
 const angle = (i, n) => (i / n) * Math.PI * 2 - Math.PI / 2
-const height = (score) => 0.12 + (score / 100) * 1.05
+/** Rayon relatif d'un score : 1 = 100 (le cercle extérieur). Au-delà, le cristal déborde, de moins en moins vite pour rester dans le cadre. */
+const reach = (score) => (score <= 100 ? score / 100 : 1 + 0.22 * (1 - Math.exp(-(score - 100) / 45)))
+const height = (score) => 0.12 + reach(score) * 1.05
 
 export function radarScene(el, { count, accent, accent2 }) {
   const stage = createStage(el, { fov: 36, bloom: [0.34, 0.5, 0.35] })
@@ -98,7 +100,7 @@ export function radarScene(el, { count, accent, accent2 }) {
     p.set([0, height(mean) * 0.75, 0], 0)
     scores.forEach((v, i) => {
       const t = angle(i, N)
-      const r = R * Math.max(0.03, v / 100)
+      const r = R * Math.max(0.03, reach(v))
       const [x, y, z] = [Math.cos(t) * r, height(v), Math.sin(t) * r]
       p.set([x, y, z], (i + 1) * 3)
       w.set([x, 0, z, x, y, z], i * 6)
@@ -124,7 +126,7 @@ export function radarScene(el, { count, accent, accent2 }) {
     if (ghost) { group.remove(ghost); ghost.geometry.dispose(); ghost.material.dispose(); ghost = null }
     ghostScores = scores
     if (!scores) return
-    const ring = scores.flatMap((v, i) => { const t = angle(i, N); const r = R * Math.max(0.03, v / 100); return [Math.cos(t) * r, 0.03, Math.sin(t) * r] })
+    const ring = scores.flatMap((v, i) => { const t = angle(i, N); const r = R * Math.max(0.03, reach(v)); return [Math.cos(t) * r, 0.03, Math.sin(t) * r] })
     ghost = line([...ring, ...ring.slice(0, 3)], { width: 2.5, stroke: tint, opacity: 0.95, dashed: [0.16, 0.09] })
     group.add(ghost)
   }

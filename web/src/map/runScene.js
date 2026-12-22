@@ -25,7 +25,7 @@ function bestBearing(t) {
 export function runScene(el, { padding, onFrame }) {
   const map = createMap(el, { center: [3, 46], zoom: 4.6, pitch: 0 })
   const ribbon = createRibbon()
-  const view = { size: 4000, wall: 80, busy: true, touched: 0 }
+  const view = { size: 4000, wall: 80, busy: true, touched: 0, rate: 1 }
   let track = null
   let paint = null
   let home = null // cadrage d'ensemble
@@ -165,7 +165,7 @@ export function runScene(el, { padding, onFrame }) {
       last = now
       entry.k = Math.min(1, entry.k + dt / 2.6)
       const e = ease.inOut(entry.k)
-      d = Math.min(total, d + speed * dt * e)
+      d = Math.min(total, d + speed * view.rate * dt * e)
       const want = heading(d)
       course += Math.atan2(Math.sin(want - course), Math.cos(want - course)) * (1 - Math.exp(-0.75 * dt))
       const goal = soft(d + window * 0.5, window * 0.6)
@@ -204,7 +204,9 @@ export function runScene(el, { padding, onFrame }) {
     heat(on) { view.heat = on; if (ready && track) tint() },
     /** Allume le tracé jusqu'au point i (null : en entier). */
     head(i) { ribbon.state.head = i == null ? -1 : lerp(track.dist[Math.floor(i)], track.dist[Math.min(track.dist.length - 1, Math.floor(i) + 1)], i % 1); map.triggerRepaint() },
-    fly(from, hooks) { stops.flight(); flight(from == null ? 0 : track.dist[Math.floor(from)], hooks) },
+    fly(from, hooks) { stops.flight(); flight(from == null ? 0 : lerp(track.dist[Math.floor(from)], track.dist[Math.min(track.dist.length - 1, Math.floor(from) + 1)], from % 1), hooks) },
+    /** Vitesse du survol (1 : normale), modifiable pendant la lecture. */
+    rate(r) { view.rate = r },
     stop() { stops.flight() },
     /** Retour à la vue d'ensemble. */
     overview() {

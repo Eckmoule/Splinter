@@ -1,13 +1,10 @@
 <script setup>
-// Prochaines missions : frise jusqu'à l'objectif principal, et comparaison avec la préparation de l'an dernier.
+// Prochaines missions : frise jusqu'à l'objectif principal, avec le temps à battre de chaque course.
 import { computed, ref } from 'vue'
-import { C, base, bubble, glow, row, tooltip, yAxis } from '../lib/charts'
-import { clock, day, dayShort, daysBetween, num, signed } from '../lib/format'
-import Chart from '../ui/Chart.vue'
+import { clock, day, dayShort, daysBetween, num } from '../lib/format'
 import CountUp from '../ui/CountUp.vue'
 import HudPanel from '../ui/HudPanel.vue'
 import Icon from '../ui/Icon.vue'
-import InfoTip from '../ui/InfoTip.vue'
 import GoalDialog from './GoalDialog.vue'
 
 const props = defineProps({ missions: Array, today: String })
@@ -24,33 +21,6 @@ const spots = computed(() => {
 })
 const size = (m) => [`${num(m.distance_km, 1)} km`, m.d_plus_m && `${num(m.d_plus_m)} m D+`].filter(Boolean).join(' · ')
 
-const main = computed(() => props.missions.find((m) => m.main && m.ghost?.then_curve) ?? null)
-const ahead = computed(() => main.value && main.value.ghost.now.ctl - main.value.ghost.then.ctl)
-const NOW = 'Toi, maintenant'
-const option = computed(() => {
-  const g = main.value.ghost
-  const before = `Préparation ${main.value.ref.date.slice(0, 4)}`
-  return {
-    ...base({ grid: { left: 0, right: 18, top: 16, bottom: 0, containLabel: true } }),
-    tooltip: tooltip((items) => {
-      const shown = items.filter((i) => !i.seriesName.startsWith('_'))
-      return shown.length ? bubble(`${num(Math.abs(shown[0].value[0]))} jours avant la course`, shown.map((i) => row(i.seriesName === NOW ? C.cyan : C.violet, i.seriesName, num(i.value[1]))).join('')) : ''
-    }),
-    xAxis: {
-      type: 'value', min: -200, max: 0, interval: 50, splitLine: { show: false }, axisTick: { show: false }, axisLine: { lineStyle: { color: C.axis } },
-      axisLabel: { color: C.ink3, formatter: (v) => (v === 0 ? 'Course' : `J${v}`) },
-    },
-    yAxis: yAxis((v) => num(v), { splitNumber: 4 }),
-    series: [
-      ...glow(before, g.then_curve, C.violet, { area: 0.14, lineStyle: { width: 2, color: C.violet, type: [6, 5] } }),
-      ...glow(NOW, g.now_curve, C.cyan, { width: 3.5, pulse: true, z: 6 }),
-    ],
-  }
-})
-const versus = computed(() => {
-  const { now, then } = main.value.ghost
-  return [['Fond', now.ctl, then.ctl, ''], ['Volume', now.km, then.km, 'km/sem.'], ['Dénivelé', now.d_plus, then.d_plus, 'm/sem.'], ['Plus longue sortie', now.longest, then.longest, 'km']]
-})
 </script>
 
 <template>
@@ -75,25 +45,6 @@ const versus = computed(() => {
       </li>
     </ul>
 
-    <div v-if="main" class="ghost">
-      <div>
-        <h4>Toi contre toi <InfoTip label="Principe">Ta charge de fond actuelle, comparée à celle que tu avais au même nombre de jours de {{ main.ref.name }}. Volume, dénivelé et plus longue sortie portent sur les six semaines précédentes.</InfoTip></h4>
-        <p class="lead"><b :class="ahead >= 0 ? 'up' : 'watch'">{{ ahead >= 0 ? 'En avance' : 'En retard' }}</b> de {{ num(Math.abs(ahead), 1) }} point{{ Math.abs(ahead) >= 2 ? 's' : '' }} de fond sur ta préparation de {{ main.ref.date.slice(0, 4) }}, à {{ main.days_left }} jours du départ.</p>
-        <table>
-          <thead><tr><td /><th>Maintenant</th><th>{{ dayShort(main.ghost.then_date) }} {{ main.ghost.then_date.slice(0, 4) }}</th><th>Écart</th></tr></thead>
-          <tbody>
-            <tr v-for="[k, a, b, u] in versus" :key="k">
-              <td class="muted">{{ k }}</td><td class="num"><b>{{ num(a, a < 100 ? 1 : 0) }}</b> <small>{{ u }}</small></td><td class="num faint">{{ num(b, b < 100 ? 1 : 0) }}</td>
-              <td class="num" :class="a >= b ? 'up' : 'watch'">{{ signed(a - b, Math.abs(a - b) < 100 ? 1 : 0) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div>
-        <p class="small faint">Charge de fond en approche de {{ main.name }} : <span style="color: var(--cyan)">toi, maintenant</span> et <span style="color: var(--violet)">ta préparation {{ main.ref.date.slice(0, 4) }}</span></p>
-        <Chart :option="option" :height="250" label="Charge de fond avant la course, cette année et l'an dernier" />
-      </div>
-    </div>
     <GoalDialog v-if="editing !== undefined" :goal="editing" @close="editing = undefined" />
   </HudPanel>
 </template>
@@ -118,21 +69,8 @@ em { font-style: normal; font-size: 30px; font-weight: 600; line-height: 1.15; c
 .list { display: none; list-style: none; margin: 0; padding: 0; }
 .list button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; text-align: left; border: 0; background: none; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .list em { font-size: 24px; grid-row: span 2; align-self: center; }
-.ghost { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 1.6fr); gap: 34px; border-top: 1px solid var(--line); padding-top: 18px; align-items: center; }
-.ghost > div { min-width: 0; }
-h4 { margin: 0; font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
-.lead { margin: 6px 0 12px; color: var(--ink-2); font-size: 16px; }
-.lead b { font-weight: 600; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: right; font-weight: 400; color: var(--ink-3); font-size: 12.5px; padding: 4px 0 4px 10px; }
-td { padding: 6px 0 6px 10px; border-top: 1px solid var(--line); text-align: right; }
-thead td { border: 0; }
-td:first-child { text-align: left; padding-left: 0; } td:not(:first-child) { white-space: nowrap; }
-td small { color: var(--ink-3); }
-td b { font-weight: 500; }
 @media (max-width: 1100px) {
   .rail { display: none; }
   .list { display: block; }
-  .ghost { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

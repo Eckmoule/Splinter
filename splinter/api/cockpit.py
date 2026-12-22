@@ -1,17 +1,16 @@
-"""Page Cockpit : où j'en suis à l'instant T, quoi travailler, et les prochaines missions."""
+"""Page Cockpit : où j'en suis à l'instant T, mon niveau, toi contre toi, et les prochaines missions."""
 
 import json
+import math
 import statistics
 from datetime import date, timedelta
 
 from splinter.api import form
-from splinter.api.store import Store, connect, mean, monday, parse_day, rnd
+from splinter.api.store import Store, connect, each_day, mean, monday, parse_day, rnd
 
-FOCUS_MIN_GAP = 92          # au-delà de 92 % de la cible, le point n'est pas signalé
+FOCUS_MIN_GAP = 92          # au-delà de 92 % de la cible, le point n'est pas cité par le mot du maître
 BASELINE_DAYS = 60
 SPARK_DAYS = 45
-FLOW_DAYS = 2               # courbes 24 h : aujourd'hui et hier
-MISSING = 255
 
 VITALS = [
     {"key": "hrv_night", "label": "HRV nocturne", "unit": "ms", "domain": "recup", "better": "up"},
@@ -64,27 +63,6 @@ def night(s: Store) -> dict | None:
             "normal": {k: rnd(mean(s.health_values(k, day - timedelta(days=1), 28))) for k in ("sleep_s", "deep_s", "rem_s", "sleep_score")}}
 
 
-def flow(s: Store) -> dict:
-    """FC, stress et Body Battery des dernières 48 h (une valeur par tranche de 5 min), avec les activités."""
-    out = {"start": s.ago(FLOW_DAYS - 1).isoformat(), "bins": 288, "hr": [], "stress": [], "bb": [], "activities": []}
-    rows = {}
-    if "intraday" in s.tables:
-        with connect() as db:
-            rows = {r["date"]: r for r in db.execute("SELECT date, hr, stress, bb FROM intraday WHERE date >= ?", (out["start"],))}
-    for i in range(FLOW_DAYS - 1, -1, -1):
-        r = rows.get(s.ago(i).isoformat())
-        for key in ("hr", "stress", "bb"):
-            blob = r[key] if r else None
-            out[key] += [None if v == MISSING else v for v in blob] if blob else [None] * 288
-    for a in s.activities:
-        if a["date"] >= out["start"]:
-            hh, mm = int(a["start"][11:13]), int(a["start"][14:16])
-            offset = (parse_day(a["date"]) - parse_day(out["start"])).days * 288 + (hh * 60 + mm) // 5
-            out["activities"].append({"name": a["name"], "from": offset, "to": offset + max(1, round(a["elapsed_s"] / 300)),
-                                      "km": rnd(a["km"], 1)})
-    return out
-
-
 def week(s: Store) -> dict:
     """Semaine en cours, jour par jour, comparée à la moyenne des quatre précédentes."""
     start = monday(s.today)
@@ -105,7 +83,6 @@ def week(s: Store) -> dict:
 
 # --- prochaines missions ----------------------------------------------------------------------
 
-GHOST_DAYS = 200
 COMPARE_WINDOW = 42
 
 
@@ -129,12 +106,6 @@ def mission(s: Store, goal: dict) -> dict:
         then = parse_day(ref["date"]) - timedelta(days=left)
         if left > 0 and then >= s.first_day:
             out["ghost"] = {"then_date": then.isoformat(), "now": _state_at(s, s.today), "then": _state_at(s, then)}
-            if goal.get("main"):
-                race_day = parse_day(ref["date"])
-                curve = lambda origin, stop: [[-i, rnd(s.fitness_by_day[(origin - timedelta(days=i)).isoformat()]["ctl"], 1)]  # noqa: E731
-                                              for i in range(GHOST_DAYS, stop - 1, -1)
-                                              if (origin - timedelta(days=i)).isoformat() in s.fitness_by_day]
-                out["ghost"].update(then_curve=curve(race_day, 0), now_curve=curve(day, max(0, left)))
     return out
 
 
@@ -145,6 +116,93 @@ def missions(s: Store) -> list[dict]:
         longest = max(goals, key=lambda g: g["distance_km"])
         goals = [{**g, "main": g is longest} for g in goals]
     return [mission(s, g) for g in goals]
+
+
+# --- toi contre toi : aux mêmes dates l'an dernier ----------------------------------------------
+
+YEAR = timedelta(days=364)   # 52 semaines : on compare aussi les mêmes jours de la semaine
+MIRROR_PAST = 120            # jours d'historique sur la courbe
+MIRROR_AHEAD = (60, 240)     # la courbe de l'an dernier continue jusqu'à l'objectif principal, dans ces limites
+
+# critère, nom, unité, décimales, sens du progrès, écart en dessous duquel c'est une égalité
+DUEL = [("volume", "Volume", "km", 1, "up", 0.5), ("climb", "Dénivelé", "m", 0, "up", 20),
+        ("engine", "Rendement", "m/batt.", 2, "up", 0.01), ("rhr", "FC repos", "bpm", 0, "down", 0.5),
+        ("sleep", "Sommeil", "/100", 0, "up", 1)]
+
+
+def _period(s: Store, start: date, end: date) -> dict:
+    """Valeurs des critères du duel sur une période (la moitié des jours au moins mesurés pour la santé)."""
+    rs = s.runs_between(start, end)
+    days = [s.days.get(d.isoformat()) or {} for d in each_day(start, end)]
+    need = max(1, math.ceil(len(days) / 2))
+
+    def health(key):
+        values = [h[key] for h in days if h.get(key) is not None]
+        return statistics.fmean(values) if len(values) >= need else None
+
+    ef = [r["ef"] for r in rs if r["ef"] and not r["structured"] and r["moving_s"] >= 1800]
+    return {"volume": sum(r["km"] for r in rs), "climb": sum(r["d_plus"] for r in rs),
+            "engine": statistics.fmean(ef) if ef else None, "rhr": health("rhr"), "sleep": health("sleep_score")}
+
+
+def duel(s: Store, start: date, end: date) -> dict:
+    """La période contre la même période 52 semaines plus tôt, critère par critère."""
+    now, then = _period(s, start, end), _period(s, start - YEAR, end - YEAR)
+    rows, me, past = [], 0, 0
+    for key, label, unit, digits, better, tie in DUEL:
+        a, b = now[key], then[key]
+        if a is None or b is None:
+            winner = None
+        elif abs(a - b) < tie:
+            winner = "egal"
+        else:
+            winner = "toi" if (a > b) == (better == "up") else "passe"
+        me += winner == "toi"
+        past += winner == "passe"
+        rows.append({"key": key, "label": label, "unit": unit, "digits": digits, "now": rnd(a, digits), "then": rnd(b, digits), "winner": winner})
+    return {"from": start.isoformat(), "to": end.isoformat(), "then_from": (start - YEAR).isoformat(), "then_to": (end - YEAR).isoformat(),
+            "rows": rows, "me": me, "past": past, "result": "win" if me > past else "loss" if past > me else "draw"}
+
+
+def season(s: Store) -> dict:
+    """Bilan des semaines complètes de l'année en cours, chacune contre la même semaine de l'an dernier."""
+    week = monday(date(s.today.year, 1, 1))
+    if week.year < s.today.year:
+        week += timedelta(days=7)
+    tally, streak = {"win": 0, "draw": 0, "loss": 0}, 0
+    while week + timedelta(days=6) < monday(s.today):
+        result = duel(s, week, week + timedelta(days=6))["result"]
+        tally[result] += 1
+        streak = streak + 1 if result == "win" else 0
+        week += timedelta(days=7)
+    return {"year": s.today.year, **tally, "streak": streak}
+
+
+def mirror(s: Store, goals: list[dict]) -> dict | None:
+    """Fond actuel et fond aux mêmes dates l'an dernier (la courbe de l'an dernier continue après aujourd'hui),
+    courses de l'an dernier et objectifs à venir, duel de la semaine et bilan de l'année."""
+    if s.today - s.first_day < YEAR + timedelta(days=MIRROR_PAST):
+        return None
+    ctl = lambda d: (s.fitness_by_day.get(d.isoformat()) or {}).get("ctl")  # noqa: E731
+    main = next((g for g in goals if g.get("main")), None)
+    ahead = min(MIRROR_AHEAD[1], max(MIRROR_AHEAD[0], main["days_left"] + 14)) if main else MIRROR_AHEAD[0]
+    start, end = s.ago(MIRROR_PAST), s.today + timedelta(days=ahead)
+    gap = ctl(s.today) - ctl(s.today - YEAR)
+    out = {
+        "today": s.today.isoformat(), "start": start.isoformat(), "end": end.isoformat(),
+        "now": [[d.isoformat(), rnd(ctl(d), 1)] for d in each_day(start, s.today)],
+        "then": [[d.isoformat(), rnd(ctl(d - YEAR), 1)] for d in each_day(start, end) if ctl(d - YEAR) is not None],
+        "ctl_now": rnd(ctl(s.today), 1), "ctl_then": rnd(ctl(s.today - YEAR), 1), "gap": rnd(gap, 1),
+        "races": [{"date": (parse_day(r["date"]) + YEAR).isoformat(), "real_date": r["date"], "name": r["name"], "id": r["id"],
+                   "km": rnd(r["km"], 1), "ctl": rnd(ctl(parse_day(r["date"])), 1)}
+                  for r in s.runs if r["race"] and start <= parse_day(r["date"]) + YEAR <= end],
+        "goals": [{"date": g["date"], "name": g["name"], "main": bool(g.get("main"))} for g in goals if start <= parse_day(g["date"]) <= end],
+        "week": duel(s, monday(s.today), s.today), "season": season(s),
+    }
+    if main and main.get("ghost") and main.get("ref"):
+        out["prep"] = {"goal": main["name"], "days_left": main["days_left"], "ref": main["ref"]["name"], "ref_date": main["ref"]["date"],
+                       "now": main["ghost"]["now"]["ctl"], "then": main["ghost"]["then"]["ctl"]}
+    return out
 
 
 # --- le mot du maître -------------------------------------------------------------------------
@@ -183,19 +241,17 @@ def sensei(index: dict, ph: dict, focus: list[dict], next_goal: dict | None) -> 
 
 
 def build(s: Store) -> dict:
-    history = form.radar_history(s)
+    history = form.history(s)
     index, ph = form.today_index(s), form.phase(s)
     focus = [f for f in form.focus(s) if f["progress"] < FOCUS_MIN_GAP]
     ahead = missions(s)
-    best = max(history["slices"], key=lambda x: x["level"])
     return {
         "date": s.today.isoformat(), "index": index, "phase": ph,
-        "radar": {"axes": history["axes"], "marks": history["marks"], "best": best,
-                  "levels": [[x["date"], x["level"]] for x in history["slices"]]},
-        "focus": focus, "strengths": form.strengths(s, history)[:3],
+        "radar": {"axes": history["axes"], "marks": history["marks"], "best": history["best"], "frozen_on": history["frozen_on"]},
+        "levels": history["daily"], "tiers": form.tiers(history),
         "fitness": [[f["date"], rnd(f["ctl"], 1), rnd(f["atl"], 1)] for f in s.fitness[-120:]],
         "vitals": [v for v in (_vital(s, spec) for spec in VITALS) if v],
-        "night": night(s), "flow": flow(s), "week": week(s), "missions": ahead,
+        "night": night(s), "week": week(s), "missions": ahead, "mirror": mirror(s, ahead),
         "sensei": sensei(index, ph, focus, ahead[0] if ahead else None),
         "last_run": (lambda r: {"id": r["id"], "name": r["name"], "date": r["date"], "km": rnd(r["km"], 1),
                                 "minutes": rnd(r["moving_s"] / 60), "avg_hr": rnd(r["avg_hr"]), "d_plus": rnd(r["d_plus"])})(s.runs[-1])

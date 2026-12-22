@@ -1,7 +1,7 @@
 <script setup>
-// À l'instant T : forme du jour, radar, phase, points à travailler, 48 dernières heures, missions.
-import FlowPanel from '../cockpit/FlowPanel.vue'
-import FocusPanel from '../cockpit/FocusPanel.vue'
+// À l'instant T : forme du jour, radar, phase, courbe du niveau, toi contre toi, missions.
+import LevelPanel from '../cockpit/LevelPanel.vue'
+import MirrorPanel from '../cockpit/MirrorPanel.vue'
 import NightPanel from '../cockpit/NightPanel.vue'
 import PhasePanel from '../cockpit/PhasePanel.vue'
 import RadarHero from '../cockpit/RadarHero.vue'
@@ -24,7 +24,7 @@ const { data, error } = usePage('cockpit')
         <NightPanel v-if="data.night" :night="data.night" />
       </div>
       <div class="center">
-        <RadarHero :radar="data.radar" />
+        <RadarHero :radar="data.radar" :tiers="data.tiers" />
         <blockquote>
           <svg viewBox="0 0 64 40" aria-hidden="true"><path d="M3 12C13 5 41 5 51 12l10-7-5 10 6 9-12-3C40 29 14 29 3 22Z" fill="var(--violet)" /><path d="M10 16.500c4-3 10-2.500 13 1.500-4 2.500-9.500 2.300-13-1.500ZM44 16.500c-4-3-10-2.500-13 1.500 4 2.500 9.500 2.300 13-1.500Z" fill="#eafcff" /></svg>
           <p><span class="eyebrow">Le mot du maître</span>{{ data.sensei }}</p>
@@ -35,8 +35,8 @@ const { data, error } = usePage('cockpit')
         <WeekPanel :week="data.week" :today="data.date" :last-run="data.last_run" />
       </div>
       <div class="vitals"><VitalTile v-for="(v, i) in data.vitals" :key="v.key" :vital="v" :delay="i * 60" /></div>
-      <FocusPanel class="span-5" :focus="data.focus" :strengths="data.strengths" />
-      <FlowPanel class="span-7" :flow="data.flow" />
+      <LevelPanel :class="data.mirror ? 'span-4' : 'span-12'" :levels="data.levels" :tiers="data.tiers" />
+      <MirrorPanel v-if="data.mirror" class="span-8" :mirror="data.mirror" />
       <GoalTrack class="span-12" :missions="data.missions" :today="data.date" />
     </div>
   </div>

@@ -10,10 +10,10 @@ import os
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Path, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -72,6 +72,18 @@ def get_territory() -> Response:
 @app.get("/api/sante")
 def get_wellness() -> Response:
     return page("sante", wellness.build)
+
+
+@app.get("/api/journee/{iso}")
+def get_day(iso: str = Path(pattern=r"^\d{4}-\d{2}-\d{2}$")) -> Response:
+    try:
+        date.fromisoformat(iso)
+    except ValueError:
+        raise HTTPException(404, "Date inconnue.") from None
+    s = store.get()
+    if not s.first_day.isoformat() <= iso <= s.today.isoformat():
+        raise HTTPException(404, "Date hors de l'historique.")
+    return page(f"journee-{iso}", lambda s: wellness.day(s, iso))
 
 
 @app.get("/api/paysage/{metric}")

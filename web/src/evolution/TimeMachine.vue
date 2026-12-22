@@ -1,8 +1,8 @@
 <script setup>
-// Machine à remonter le temps : fais glisser le curseur, le radar redevient celui de l'époque.
+// Machine à remonter le temps : une semaine par cran, le radar redevient celui de l'époque.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MONTHS, cap, day, daysBetween, fixed, num } from '../lib/format'
-import { ease, lerp, tween } from '../lib/motion'
+import { ease, tween } from '../lib/motion'
 import { LEVELS, tunnelScene } from '../scenes/tunnel'
 import { cssRamp } from '../scenes/stage'
 import Icon from '../ui/Icon.vue'
@@ -15,21 +15,21 @@ const first = computed(() => slices.value[0].date)
 const span = computed(() => Math.max(1, daysBetween(first.value, slices.value.at(-1).date)))
 const where = (iso) => daysBetween(first.value, iso) / span.value
 
+// `cursor` glisse en continu (le cristal s'anime d'une semaine à l'autre) ; les chiffres affichés sont ceux de la semaine la plus proche
 const cursor = ref(0)
 const playing = ref(false)
-const here = computed(() => {
-  const i = Math.min(N.value - 2, Math.floor(cursor.value))
-  const [a, b, k] = [slices.value[i], slices.value[i + 1], cursor.value - i]
-  return { date: (k < 0.5 ? a : b).date, level: lerp(a.level, b.level, k), scores: a.scores.map((v, j) => lerp(v, b.scores[j], k)), values: (k < 0.5 ? a : b).values }
-})
+const week = computed(() => Math.max(0, Math.min(N.value - 1, Math.round(cursor.value))))
+const here = computed(() => slices.value[week.value])
 const show = (axis, v) => (axis.digits ? fixed(v, axis.digits) : num(v))
 const gain = computed(() => here.value.level / Math.max(1, props.radar.start_level))
+const bar = (score) => `${Math.min(100, score)}%`
 
 // --- courbe du niveau, qui sert de piste au curseur
 const W = 1000
 const H = 60
 const area = computed(() => {
-  const pts = slices.value.map((s, i) => `${((i / (N.value - 1)) * W).toFixed(1)} ${(H - 4 - (s.level / 100) * (H - 8)).toFixed(1)}`)
+  const top = Math.max(100, ...slices.value.map((s) => s.level)) // le niveau peut dépasser 100
+  const pts = slices.value.map((s, i) => `${((i / (N.value - 1)) * W).toFixed(1)} ${(H - 4 - (s.level / top) * (H - 8)).toFixed(1)}`)
   return { line: `M${pts.join('L')}`, fill: `M0 ${H}L${pts.join('L')}L${W} ${H}Z` }
 })
 const marks = computed(() => props.races.map((r) => ({ ...r, t: where(r.date) })).filter((r) => r.t >= 0 && r.t <= 1))
@@ -55,17 +55,42 @@ onMounted(() => {
   scene.axes(axisEls.value)
   scene.dates(months.value.map((m, i) => ({ node: dateEls.value[i], t: m.t })))
   play(4200)
+  window.addEventListener('keydown', onKey)
 })
-onBeforeUnmount(() => { stop(); scene?.dispose() })
+onBeforeUnmount(() => { stop(); scene?.dispose(); window.removeEventListener('keydown', onKey) })
 watch(cursor, (c) => scene?.setCursor(c))
 
 function play(ms = 14000) {
   stop()
+  target = null
   playing.value = true
   stop = tween(ms, (t) => (cursor.value = t * (N.value - 1)), { easing: ms > 6000 ? (t) => t : ease.inOut, delay: 300, onEnd: () => (playing.value = false) })
 }
 function halt() { stop(); playing.value = false }
 const toggle = () => (playing.value ? halt() : play())
+
+/** Va à une semaine précise, en faisant glisser le cristal. `target` : la dernière semaine demandée (plusieurs appuis rapides s'additionnent). */
+let target = null
+function goTo(week) {
+  const to = Math.max(0, Math.min(N.value - 1, week))
+  halt()
+  target = to
+  const from = cursor.value
+  if (Math.abs(to - from) < 0.01) return
+  stop = tween(Math.min(700, 260 + 90 * Math.abs(to - from)), (t) => (cursor.value = from + (to - from) * t), { easing: ease.out })
+}
+const step = (delta) => goTo((target ?? week.value) + delta)
+function onKey(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return
+  const t = e.target
+  if (t?.closest?.('input:not([type=range]), textarea, select, [contenteditable], [role=dialog]')) return
+  const moves = { ArrowLeft: -1, ArrowRight: 1, PageUp: -4, PageDown: 4 }
+  if (e.key in moves) step(moves[e.key])
+  else if (e.key === 'Home') goTo(0)
+  else if (e.key === 'End') goTo(N.value - 1)
+  else return
+  e.preventDefault()
+}
 </script>
 
 <template>
@@ -76,22 +101,30 @@ const toggle = () => (playing.value ? halt() : play())
     </div>
 
     <div class="head">
-      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine. Chaque axe va de ta pire période (0) à ta meilleure (100) ; le niveau est leur moyenne. Plus le volume enfle, plus ton profil est complet.</InfoTip></span>
+      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine. Sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée) ; le niveau est leur moyenne, sans plafond. Plus le volume enfle, plus ton profil est complet.</InfoTip></span>
       <strong class="grad num">{{ num(here.level) }}</strong>
       <p><b>{{ day(here.date) }}</b></p>
-      <p class="small faint">{{ gain >= 1.15 ? `${num(gain, 1)} fois ton niveau de départ` : 'ton point de départ' }}<br>record : {{ num(radar.best.level) }}, le {{ day(radar.best.date) }}</p>
+      <p class="small faint start">
+        <span>{{ week === 0 ? 'ton point de départ' : gain >= 1.15 ? `${num(gain, 1)} fois ton niveau de départ (${num(radar.start_level)})` : `départ : ${num(radar.start_level)}` }}</span>
+        <InfoTip label="Pourquoi le départ n'est pas à 0">Le 0 de chaque axe, c'est le niveau de tes 5 % de semaines les plus faibles sur cet axe. Or tes pires périodes ne tombent pas toutes en même temps : quand le volume était au plus bas, ton sommeil ou ta FC repos étaient déjà corrects. La moyenne des huit axes part donc au-dessus de 0. Repasser sous ce niveau reste possible, par exemple après une longue coupure.</InfoTip>
+        <br>record : {{ num(radar.best.level) }}, le {{ day(radar.best.date) }}
+      </p>
     </div>
 
     <ul class="axes">
       <li v-for="(a, k) in radar.axes" :key="a.key" :title="a.help">
         <span class="muted">{{ a.label }}</span><b class="num">{{ show(a, here.values[k]) }} <small>{{ a.unit }}</small></b>
-        <i><u :style="{ width: `${here.scores[k]}%`, backgroundImage: cssRamp(LEVELS), backgroundSize: `${10000 / Math.max(1, here.scores[k])}% 100%` }" /><s :style="{ left: `${radar.now.scores[k]}%` }" /></i>
+        <i :class="{ over: here.scores[k] > 100 }"><u :style="{ width: bar(here.scores[k]), backgroundImage: cssRamp(LEVELS), backgroundSize: `${10000 / Math.max(1, Math.min(100, here.scores[k]))}% 100%` }" /><s :style="{ left: bar(radar.now.scores[k]) }" /></i>
       </li>
       <li class="hint small faint">Trait clair : ton niveau d'aujourd'hui</li>
     </ul>
 
     <div class="scrub">
-      <button type="button" class="btn round" :aria-label="playing ? 'Pause' : 'Rejouer ta progression'" :title="playing ? 'Pause' : 'Rejouer ta progression'" @click="toggle"><Icon :name="playing ? 'pause' : 'play'" :size="18" /></button>
+      <div class="buttons">
+        <button type="button" class="btn round" aria-label="Semaine précédente" title="Semaine précédente (flèche gauche)" :disabled="week === 0 && !playing" @click="step(-1)"><Icon name="prev" :size="18" /></button>
+        <button type="button" class="btn round" :aria-label="playing ? 'Pause' : 'Rejouer ta progression'" :title="playing ? 'Pause' : 'Rejouer ta progression'" @click="toggle"><Icon :name="playing ? 'pause' : 'play'" :size="18" /></button>
+        <button type="button" class="btn round" aria-label="Semaine suivante" title="Semaine suivante (flèche droite)" :disabled="week === N - 1 && !playing" @click="step(1)"><Icon name="next" :size="18" /></button>
+      </div>
       <div class="track">
         <svg :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" aria-hidden="true">
           <defs><linearGradient id="lvl" x1="0" x2="1"><stop v-for="(c, i) in LEVELS" :key="c" :offset="i / (LEVELS.length - 1)" :stop-color="c" /></linearGradient></defs>
@@ -99,7 +132,7 @@ const toggle = () => (playing.value ? halt() : play())
         </svg>
         <a v-for="r in marks" :key="r.id" class="race" :href="`#/missions/${r.id}`" :style="{ left: `${r.t * 100}%` }" :title="`${r.name}, le ${day(r.date)}`" :aria-label="r.name" />
         <i class="thumb" :style="{ left: `${(cursor / (N - 1)) * 100}%` }" />
-        <input type="range" min="0" :max="N - 1" step="0.02" :value="cursor" aria-label="Date" :aria-valuetext="`${day(here.date)}, niveau ${num(here.level)}`" @input="(e) => { halt(); cursor = +e.target.value }" />
+        <input type="range" min="0" :max="N - 1" step="1" :value="week" aria-label="Semaine" :aria-valuetext="`Semaine du ${day(here.date)}, niveau ${num(here.level)}`" @input="(e) => goTo(+e.target.value)" />
       </div>
     </div>
   </section>
@@ -115,14 +148,20 @@ const toggle = () => (playing.value ? halt() : play())
 .head .eyebrow { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
 .head strong { display: block; font-size: clamp(76px, 8vw, 132px); line-height: 0.95; font-weight: 600; font-stretch: 100%; letter-spacing: -0.02em; }
 .head b { font-weight: 500; font-size: 19px; }
+.head .start { pointer-events: auto; }
+.head .start span { vertical-align: middle; }
 .axes { position: absolute; right: 10px; top: 0; width: 280px; list-style: none; margin: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 11px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(7, 16, 28, 0.66); backdrop-filter: blur(8px); font-size: 14px; }
 .axes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
 .axes b { font-weight: 500; } .axes small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
 .axes i { grid-column: 1 / -1; position: relative; height: 5px; border-radius: 5px; background: rgba(126, 203, 255, 0.12); }
 .axes u { display: block; height: 100%; border-radius: inherit; background-repeat: no-repeat; }
+.axes i.over u { box-shadow: 0 0 10px var(--gold); }
+.axes i.over::after { content: '★'; position: absolute; right: -2px; top: -15px; font-size: 11px; color: var(--gold); }
 .axes s { position: absolute; top: -3px; width: 2px; height: 11px; margin-left: -1px; border-radius: 2px; background: #fff; opacity: 0.8; }
 .axes .hint { display: block; }
 .scrub { position: absolute; left: 10px; right: 10px; bottom: 0; display: flex; align-items: center; gap: 16px; }
+.buttons { display: flex; gap: 8px; }
+.buttons .btn:disabled { opacity: 0.35; cursor: default; }
 .track { position: relative; flex: 1; height: 60px; }
 .track svg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 0 8px rgba(53, 240, 184, 0.4)); }
 .track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }

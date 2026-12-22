@@ -4,56 +4,18 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
+from splinter.api import form
 from splinter.api.store import Store, connect, monday, parse_day, rnd
-
-# --- ceintures : rang selon les kilomètres cumulés ---------------------------------------------
-
-BELTS = [(0, "blanche", "#f4f7fb"), (100, "jaune", "#ffd94a"), (250, "orange", "#ff9a3c"), (500, "verte", "#3ddc84"),
-         (1000, "bleue", "#3fa9ff"), (2000, "marron", "#b0713d"), (3000, "noire", "#1b2230"),
-         (4000, "noire, 2e dan", "#1b2230"), (5500, "noire, 3e dan", "#1b2230"), (7500, "noire, 4e dan", "#1b2230"),
-         (10000, "noire, 5e dan", "#1b2230")]
-
-
-def belt(km: float) -> dict:
-    i = max(i for i, (limit, _, _) in enumerate(BELTS) if km >= limit)
-    current = BELTS[i]
-    out = {"name": current[1], "color": current[2], "from_km": current[0], "rank": i,
-           "all": [{"km": b[0], "name": b[1], "color": b[2]} for b in BELTS]}
-    if i + 1 < len(BELTS):
-        nxt = BELTS[i + 1]
-        out["next"] = {"name": nxt[1], "color": nxt[2], "km": nxt[0], "left": rnd(nxt[0] - km),
-                       "progress": rnd(100 * (km - current[0]) / (nxt[0] - current[0]), 1)}
-    return out
-
 
 # --- cumuls -------------------------------------------------------------------------------------
 
 EVEREST_M, MONT_BLANC_M, EARTH_KM = 8849, 4806, 40075
-
-
-def heartbeats(s: Store) -> dict | None:
-    """Battements depuis le premier jour (FC moyenne de chaque journée x 1440 min) et gain au repos."""
-    if "intraday" not in s.tables:
-        return None
-    means = []
-    with connect() as db:
-        for r in db.execute("SELECT hr FROM intraday WHERE hr IS NOT NULL"):
-            values = [v for v in r["hr"] if v != 255]
-            if len(values) >= 144:  # au moins une demi-journée mesurée
-                means.append(sum(values) / len(values))
-    if len(means) < 30:
-        return None
-    days = (s.today - s.first_day).days + 1
-    rhr = [d["rhr"] for _, d in sorted(s.days.items()) if d["rhr"]]
-    start, now = statistics.fmean(rhr[:56]), statistics.fmean(rhr[-56:])
-    return {"total": round(statistics.fmean(means) * 1440 * days), "per_day": round(statistics.fmean(means) * 1440),
-            "rhr_start": rnd(start, 1), "rhr_now": rnd(now, 1), "saved_per_day": round((start - now) * 1440)}
+PIZZA_KCAL = 900
 
 
 def totals(s: Store) -> dict:
     total = lambda key, rs=s.runs: sum(r[key] or 0 for r in rs)  # noqa: E731
     days = list(s.days.values())
-    nights = [d["sleep_s"] for d in days if d["sleep_s"]]
     km, climb = total("km"), total("d_plus")
     walked = sum(d.get("distance_m") or 0 for d in days) / 1000
     return {
@@ -61,13 +23,30 @@ def totals(s: Store) -> dict:
         "runs": len(s.runs), "km": rnd(km, 1), "d_plus": rnd(climb), "d_minus": rnd(total("d_minus")),
         "hours": rnd(total("moving_s") / 3600, 1), "kcal": rnd(total("kcal")),
         "others": [{"type": t, "count": c} for t, c in Counter(a["type"] for a in s.activities if not a["run"]).most_common()],
-        "steps": sum(d["steps"] or 0 for d in days), "steps_km": rnd(walked), "floors": rnd(sum(d.get("floors") or 0 for d in days)),
+        "steps": sum(d["steps"] or 0 for d in days), "steps_km": rnd(walked),
         "active_kcal": rnd(sum(d["active_kcal"] or 0 for d in days)),
-        "nights": len(nights), "sleep_hours": rnd(sum(nights) / 3600),
         "everest": rnd(climb / EVEREST_M, 2), "mont_blanc": rnd(climb / MONT_BLANC_M, 1),
         "marathons": rnd(km / 42.195, 1), "earth_pct": rnd(100 * km / EARTH_KM, 2), "earth_steps_pct": rnd(100 * walked / EARTH_KM, 1),
-        "heart": heartbeats(s),
     }
+
+
+def pizzas(s: Store) -> dict:
+    """Calories actives de chaque mois (toutes activités, montre portée), comptées en pizzas de 900 kcal."""
+    months: dict[str, dict] = defaultdict(lambda: {"kcal": 0.0, "days": 0, "runs": 0, "km": 0.0, "run_kcal": 0.0})
+    for d, h in s.days.items():
+        if h.get("active_kcal"):
+            months[d[:7]]["kcal"] += h["active_kcal"]
+            months[d[:7]]["days"] += 1
+    for r in s.runs:
+        m = months[r["date"][:7]]
+        m["runs"] += 1
+        m["km"] += r["km"]
+        m["run_kcal"] += r["kcal"]
+    out = [{"month": k, "kcal": rnd(m["kcal"]), "pizzas": rnd(m["kcal"] / PIZZA_KCAL, 1), "days": m["days"], "runs": m["runs"],
+            "km": rnd(m["km"], 1), "run_pizzas": rnd(m["run_kcal"] / PIZZA_KCAL, 1)} for k, m in sorted(months.items()) if m["kcal"]]
+    best = max(out, key=lambda m: m["kcal"], default=None)
+    return {"kcal_per_pizza": PIZZA_KCAL, "months": out, "total": rnd(sum(m["kcal"] for m in out) / PIZZA_KCAL),
+            "best": best and best["month"]}
 
 
 # --- rayon d'action -----------------------------------------------------------------------------
@@ -281,5 +260,5 @@ def _end_date(r: dict) -> str:
 
 def build(s: Store) -> dict:
     t = totals(s)
-    return {"today": s.today.isoformat(), "totals": t, "belt": belt(t["km"]), "reach": reach(s, t), "milestones": milestones(s, t),
-            "records": records(s), "years": years(s), "runs": helix(s)}
+    return {"today": s.today.isoformat(), "totals": t, "tiers": form.tiers(form.history(s)), "reach": reach(s, t),
+            "milestones": milestones(s, t), "records": records(s), "years": years(s), "runs": helix(s), "pizzas": pizzas(s)}
