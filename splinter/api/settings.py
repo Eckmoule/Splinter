@@ -6,10 +6,12 @@ Stockés dans Data/dashboard.json (hors dépôt) et modifiés depuis l'interface
       "races":  {"<activity_id>": {"name": "..."}},          # sorties mises en avant comme courses
       "goals":  [{"id", "name", "date", "distance_km", "d_plus_m", "main", "reference"}],
       "lan":    {"enabled": false, "token": "..."},           # voir splinter.api.access
-      "scale":  {"frozen_on", "axes": {"<axe>": {"worst", "best"}}}   # échelle du niveau, voir splinter.api.form
+      "scale":  {"frozen_on", "axes": {"<axe>": {"worst", "best"}},   # échelle du radar, voir splinter.api.form
+                 "goal": {"label", "axes": {"<axe>": valeur}}}         # objectif long terme : 200 de niveau
     }
 
-Supprimer "scale" recalcule l'échelle du niveau (puis la fige de nouveau) au prochain affichage.
+Supprimer "scale.axes" recalcule l'échelle (puis la fige de nouveau) au prochain affichage, l'objectif est gardé.
+Sans "scale.goal", le 200 de chaque axe vaut deux fois l'écart entre ses pires et ses meilleures semaines.
 """
 
 import json
@@ -97,10 +99,12 @@ def delete_goal(goal_id: str) -> list[dict]:
 
 
 def set_scale(scale: dict) -> None:
-    """Fige l'échelle du niveau : les valeurs qui valent 0 et 100 sur chaque axe ne bougent plus ensuite."""
+    """Fige l'échelle du radar : les valeurs qui valent 0 et 100 sur chaque axe ne bougent plus ensuite.
+    L'objectif long terme déjà enregistré (scale.goal) est gardé."""
     with _lock:
         data = load()
-        data["scale"] = scale
+        kept = (data.get("scale") or {}).get("goal")
+        data["scale"] = {**scale, **({"goal": kept} if kept else {})}
         save(data)
 
 

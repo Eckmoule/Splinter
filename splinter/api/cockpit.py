@@ -247,7 +247,8 @@ def build(s: Store) -> dict:
     ahead = missions(s)
     return {
         "date": s.today.isoformat(), "index": index, "phase": ph,
-        "radar": {"axes": history["axes"], "marks": history["marks"], "best": history["best"], "frozen_on": history["frozen_on"]},
+        "radar": {"axes": history["axes"], "marks": history["marks"], "best": history["best"], "frozen_on": history["frozen_on"],
+                  "goal_label": history["goal_label"], "top": history["top"]},
         "levels": history["daily"], "tiers": form.tiers(history),
         "fitness": [[f["date"], rnd(f["ctl"], 1), rnd(f["atl"], 1)] for f in s.fitness[-120:]],
         "vitals": [v for v in (_vital(s, spec) for spec in VITALS) if v],

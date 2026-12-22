@@ -23,7 +23,8 @@ const choices = computed(() => [
 const other = computed(() => (compare.value === 'best' ? props.radar.best : props.radar.marks[compare.value]))
 const now = computed(() => props.radar.marks.now)
 const show = (i, v) => (props.radar.axes[i].digits ? fixed(v, props.radar.axes[i].digits) : num(v))
-const help = (a, i) => `${a.help}${i != null && now.value.scores[i] > 100 ? ` Note sur l'axe : ${num(now.value.scores[i])}, au-dessus de tes meilleures semaines.` : ''}${a.zero != null ? ` Échelle : 0 = ${num(a.zero, a.digits)}, 100 = ${num(a.hundred, a.digits)}${a.unit && !a.unit.startsWith('/') ? ` ${a.unit}` : ''}.` : ''}`
+const unit = (a) => (a.unit && !a.unit.startsWith('/') ? ` ${a.unit}` : '')
+const help = (a, i) => `${a.help}${i != null && now.value.scores[i] > 100 ? ` Note sur l'axe : ${num(now.value.scores[i])}, au-dessus de tes meilleures semaines.` : ''}${a.zero != null ? ` Radar : 0 = ${num(a.zero, a.digits)}, 100 = ${num(a.hundred, a.digits)}${unit(a)}.` : ''}${i != null && a.goal != null ? ` Vers ton objectif : ${num(now.value.goal_scores[i])} sur ${props.radar.top} (objectif : ${num(a.goal, a.digits)}${unit(a)}, poids ${Math.round(100 * a.weight)} %).` : ''}`
 /** Écart en vraies unités ; `good` : vrai si c'est mieux (la FC repos compte à l'envers), null si c'est pareil. */
 const gaps = computed(() => props.radar.axes.map((a, i) => {
   const [x, y] = [now.value.values[i], other.value.values[i]]
@@ -57,21 +58,20 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
       </div>
       <div class="level">
         <span class="eyebrow">Niveau <InfoTip label="Comment est calculé le niveau">
-          Ton niveau est la moyenne de huit axes, et chacun te compare à toi-même. <b>0</b> = le niveau de tes 5 % de semaines les plus faibles, <b>100</b> = celui de tes 5 % de meilleures semaines<template v-if="radar.frozen_on"> (échelle figée le {{ day(radar.frozen_on) }} : le passé ne bouge plus)</template>.
-          Au-delà de 100, tu fais mieux que tes meilleures semaines : la progression est linéaire et sans plafond.<br><br>
+          Ton niveau mesure le chemin vers ton objectif long terme. Sur chaque axe, <b>0</b> = le niveau de tes 5 % de semaines les plus faibles et <b>{{ radar.top }}</b> = l'objectif<template v-if="radar.goal_label"> ({{ radar.goal_label }})</template>. Le niveau est leur moyenne pondérée : endurance, volume et dénivelé 20 % chacun, VO2max et rendement 10 %, FC repos et HRV 7 %, sommeil 6 %. Linéaire, sans plafond, un palier tous les 10 points.<br><br>
+          Le radar, lui, te compare à toi-même : 100 = tes 5 % de meilleures semaines<template v-if="radar.frozen_on"> (échelle figée le {{ day(radar.frozen_on) }} : le passé ne bouge plus)</template>.<br><br>
           Endurance : charge de fond sur 42 jours. Volume et dénivelé : moyenne par semaine sur 6 semaines. VO2max, FC repos, HRV et sommeil : moyennes sur 4 semaines. Rendement : médiane sur 8 semaines. Survole un axe pour son échelle.
         </InfoTip></span>
         <strong class="grad"><CountUp :value="now.level" :ms="1900" /></strong>
         <span class="small muted">ton record : <b>{{ num(radar.best.level) }}</b>, le {{ day(radar.best.date) }}</span>
-        <a v-if="tier" class="tier" href="#/odyssee" :title="`${tier.text} Palier débloqué avec ton record : ${unlocked.name}.`" :style="{ '--c': tier.color }">
-          <TierIcon :tier="tier" :size="40" />
-          <span>
-            <small class="faint">Palier du jour</small>
-            <b>{{ tier.name }}</b>
-            <small v-if="tiers.climb" class="faint">{{ tiers.all[tiers.climb.index].name }} à {{ tiers.climb.level }}<template v-if="unlocked !== tier"> · record : {{ unlocked.name }}</template></small>
-          </span>
-        </a>
       </div>
+      <a v-if="tier" class="palier" href="#/odyssee" :title="`${tier.who} Palier débloqué avec ton record : ${unlocked.name}.`" :style="{ '--c': tier.color }">
+        <span>
+          <b>{{ tier.name }}</b>
+          <small v-if="tiers.climb" class="faint">{{ tiers.all[tiers.climb.index].name }} à {{ tiers.climb.level }}<template v-if="unlocked !== tier"> · record : {{ unlocked.name }}</template></small>
+        </span>
+        <TierIcon :tier="tier" :size="56" />
+      </a>
       <div class="cmp">
         <span class="small faint"><i :style="{ background: COLORS[compare] }" />Comparé à</span>
         <Segmented v-model="compare" :options="choices" label="Comparer le radar" />
@@ -104,11 +104,11 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
 .axis.top b { color: var(--gold); text-shadow: 0 0 16px color-mix(in srgb, var(--gold) 60%, transparent); }
 .level { position: absolute; left: 8px; top: 0; display: flex; flex-direction: column; pointer-events: none; }
 .level > * { pointer-events: auto; }
-.tier { display: flex; align-items: center; gap: 10px; margin-top: 12px; text-decoration: none; width: fit-content; }
-.tier span { display: flex; flex-direction: column; line-height: 1.25; }
-.tier b { font-size: 19px; font-weight: 500; color: var(--c); text-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent); }
-.tier small { font-size: 12px; }
-.level .eyebrow { display: flex; align-items: center; gap: 4px; }
+.palier { position: absolute; right: 22px; top: 16px; display: flex; align-items: center; gap: 12px; text-decoration: none; }
+.palier > span { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.palier b { font-size: 19px; font-weight: 500; color: var(--c); text-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent); }
+.palier small { font-size: 12px; }
+.level .eyebrow { display: flex; align-items: center; gap: 4px; position: relative; z-index: 1; }
 .level strong { font-size: 84px; line-height: 0.95; font-weight: 600; font-stretch: 100%; letter-spacing: -0.02em; }
 .cmp { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cmp i { display: inline-block; width: 18px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; box-shadow: 0 0 8px currentColor; }
@@ -123,6 +123,6 @@ li small { font-size: 11.5px; color: var(--ink-3); font-weight: 400; }
 .was { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
 li em { font-style: normal; font-size: 13.5px; text-align: right; white-space: nowrap; }
 @media (max-width: 1500px) { ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 860px) { .hero { min-height: 460px; } .level strong { font-size: 56px; } .tier { margin-top: 6px; } .tier small:last-child { display: none; } .axis b { font-size: 16px; } .axis span { font-size: 11px; } .axis small, .axis em { display: none; } }
+@media (max-width: 860px) { .hero { min-height: 460px; } .level strong { font-size: 56px; } .palier { gap: 8px; right: 12px; top: 10px; } .palier :deep(.tier) { width: 40px !important; height: 40px !important; } .palier small:last-child { display: none; } .axis b { font-size: 16px; } .axis span { font-size: 11px; } .axis small, .axis em { display: none; } }
 @media (max-width: 480px) { ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

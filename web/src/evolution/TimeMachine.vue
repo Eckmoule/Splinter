@@ -101,7 +101,7 @@ function onKey(e) {
     </div>
 
     <div class="head">
-      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine. Sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée) ; le niveau est leur moyenne, sans plafond. Plus le volume enfle, plus ton profil est complet.</InfoTip></span>
+      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine : sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée). Plus le volume enfle, plus ton profil est complet. Le niveau mesure le chemin vers ton objectif long terme, à {{ radar.top }} : moyenne pondérée des huit axes, l'entraînement (endurance, volume, dénivelé) comptant pour 60 %.</InfoTip></span>
       <strong class="grad num">{{ num(here.level) }}</strong>
       <p><b>{{ day(here.date) }}</b></p>
       <p class="small faint start">

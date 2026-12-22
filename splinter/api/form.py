@@ -2,8 +2,12 @@
 
 Le radar compare l'utilisateur à lui-même. Sur chaque axe, 0 = le niveau de ses 5 % de semaines les plus
 faibles, 100 = celui de ses 5 % de meilleures semaines. Cette échelle est figée dans les réglages dès que
-l'historique est assez long : le passé ne bouge plus, et battre ses records fait dépasser 100 (sans plafond,
-progression linéaire). Le niveau est la moyenne des huit axes. Aucune norme extérieure.
+l'historique est assez long : le passé ne bouge plus, et battre ses records fait dépasser 100.
+
+Le niveau, lui, mesure le chemin vers un objectif long terme : sur chaque axe, 0 = le même plus bas niveau,
+200 = la valeur visée (réglage scale.goal, voir splinter.api.settings ; sans objectif enregistré, 200 = deux fois
+l'écart entre ses pires et ses meilleures semaines). Le niveau est la moyenne pondérée des huit axes, l'entraînement
+(endurance, volume, dénivelé) comptant pour 60 %. Linéaire et sans plafond ; un palier tous les 10 points.
 """
 
 import statistics
@@ -22,23 +26,26 @@ SCALE_MIN_WEEKS = 26        # en dessous, l'échelle n'est pas figée : l'histor
 
 # --- radar ------------------------------------------------------------------------------------
 
+LEVEL_TOP = 200            # niveau de l'objectif long terme
+
 # span : largeur minimale entre 0 et 100, pour que les axes à plage étroite ne s'affolent pas
+# weight : poids dans le niveau (total 1)
 AXES = [
-    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0, "span": 15,
+    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0, "span": 15, "weight": 0.2,
      "help": "Charge de fond : moyenne sur 42 jours de l'effort de tes séances, calculé depuis la FC."},
-    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0, "span": 10,
+    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0, "span": 10, "weight": 0.2,
      "help": "Kilomètres par semaine, moyenne sur 6 semaines."},
-    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0, "span": 150,
+    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0, "span": 150, "weight": 0.2,
      "help": "Dénivelé positif par semaine, moyenne sur 6 semaines."},
-    {"key": "vo2", "label": "VO2max", "unit": "", "digits": 1, "span": 3,
+    {"key": "vo2", "label": "VO2max", "unit": "", "digits": 1, "span": 3, "weight": 0.1,
      "help": "Estimation Garmin, moyenne sur 4 semaines."},
-    {"key": "moteur", "label": "Rendement", "unit": "m/batt.", "digits": 2, "span": 0.08,
+    {"key": "moteur", "label": "Rendement", "unit": "m/batt.", "digits": 2, "span": 0.08, "weight": 0.1,
      "help": "Mètres parcourus à chaque battement de cœur sur le plat, médiane sur 8 semaines."},
-    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True, "span": 5,
+    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True, "span": 5, "weight": 0.07,
      "help": "Fréquence cardiaque au repos, moyenne sur 4 semaines. Plus elle est basse, plus le score monte."},
-    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0, "span": 10,
+    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0, "span": 10, "weight": 0.07,
      "help": "Variabilité cardiaque nocturne, moyenne sur 4 semaines. Elle monte avec la récupération."},
-    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0, "span": 10,
+    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0, "span": 10, "weight": 0.06,
      "help": "Score de sommeil, moyenne sur 4 semaines."},
 ]
 
@@ -115,6 +122,25 @@ def score(bounds: dict[str, tuple[float, float]], key: str, v: float | None) -> 
     return max(0.0, 100 * (v - worst) / (best - worst)) if best != worst else 0.0
 
 
+def goal(s: Store, bounds: dict[str, tuple[float, float]]) -> dict:
+    """Valeur visée sur chaque axe (= 200 de niveau) : l'objectif enregistré, sinon deux fois l'écart pire / meilleur."""
+    saved = (s.settings.get("scale") or {}).get("goal") or {}
+    values = saved.get("axes") or {}
+    out = {}
+    for key, (worst, best) in bounds.items():
+        v = values.get(key)
+        out[key] = v if isinstance(v, (int, float)) and v != worst else worst + 2 * (best - worst)
+    return {"label": saved.get("label") if values else None, "axes": out}
+
+
+def goal_score(bounds: dict[str, tuple[float, float]], targets: dict[str, float], key: str, v: float | None) -> float:
+    """Score d'un axe vers l'objectif : 0 au plus bas niveau, 200 à la valeur visée, sans plafond."""
+    if v is None or key not in bounds or key not in targets:
+        return 0.0
+    worst = bounds[key][0]
+    return max(0.0, LEVEL_TOP * (v - worst) / (targets[key] - worst))
+
+
 def radar_history(s: Store) -> dict:
     """Valeurs et scores de chaque axe : semaine par semaine depuis le début, jour par jour sur la
     dernière année, plus aujourd'hui, il y a un mois et il y a un an."""
@@ -143,18 +169,22 @@ def radar_history(s: Store) -> dict:
 
     sc = scale(s, [raw[d] for d in weeks])
     bounds = sc["axes"]
+    target = goal(s, bounds)
 
     def slice_at(d: date) -> dict:
         scores = [round(score(bounds, a["key"], raw[d][a["key"]]), 1) for a in AXES]
-        return {"date": d.isoformat(), "scores": scores, "level": round(statistics.fmean(scores), 1),
+        towards = [goal_score(bounds, target["axes"], a["key"], raw[d][a["key"]]) for a in AXES]
+        return {"date": d.isoformat(), "scores": scores, "goal_scores": [round(x, 1) for x in towards],
+                "level": round(sum(a["weight"] * x for a, x in zip(AXES, towards)), 1),
                 "values": [rnd(raw[d][a["key"]], a["digits"] or 0) for a in AXES]}
 
     slices = {d: slice_at(d) for d in days}
     return {
         "axes": [{**{k: v for k, v in a.items() if k != "span"},
                   "zero": rnd(bounds[a["key"]][0], a["digits"]) if a["key"] in bounds else None,
-                  "hundred": rnd(bounds[a["key"]][1], a["digits"]) if a["key"] in bounds else None} for a in AXES],
-        "frozen_on": sc["frozen_on"],
+                  "hundred": rnd(bounds[a["key"]][1], a["digits"]) if a["key"] in bounds else None,
+                  "goal": rnd(target["axes"][a["key"]], a["digits"]) if a["key"] in target["axes"] else None} for a in AXES],
+        "frozen_on": sc["frozen_on"], "goal_label": target["label"], "top": LEVEL_TOP,
         "slices": [slices[d] for d in weeks],
         "daily": [[slices[d]["date"], slices[d]["level"]] for d in daily],
         "marks": {k: slices[d] for k, d in marks.items() if d in slices},
@@ -167,22 +197,55 @@ def history(s: Store) -> dict:
     return s.memo("radar", lambda: radar_history(s))
 
 
-# --- paliers : un personnage de la mythologie grecque tous les 10 points de niveau --------------
+# --- paliers : un personnage de la mythologie grecque tous les 10 points de niveau, de 0 à 200 ------
 
+# (niveau, clé, nom, famille, couleur, devise, qui est-ce)
 TIERS = [
-    (0, "sisyphe", "Sisyphe", "mortels", "#8a95a6", "Tout commence par un rocher à pousser, encore et encore."),
-    (10, "icare", "Icare", "mortels", "#a7b3c4", "Celui qui ose s'élever, même avec des ailes toutes neuves."),
-    (20, "phidippides", "Phidippidès", "mortels", "#c4cedb", "Le messager dont la course a inspiré le marathon."),
-    (30, "ulysse", "Ulysse", "mortels", "#e1e8f1", "L'endurance du très long voyage."),
-    (40, "persee", "Persée", "heros", "#4c9dff", "Les sandales ailées : la foulée devient légère."),
-    (50, "atalante", "Atalante", "heros", "#35d7ff", "La coureuse que personne ne rattrapait."),
-    (60, "achille", "Achille", "heros", "#35f0b8", "« Aux pieds légers » : le plus rapide des héros."),
-    (70, "talos", "Talos", "heros", "#d0915a", "Le géant de bronze qui faisait trois fois le tour de la Crète chaque jour : un vrai ultra."),
-    (80, "heracles", "Héraclès", "heros", "#ff8a4a", "Douze travaux, aucun abandon."),
-    (90, "hermes", "Hermès", "dieux", "#ffd56a", "Le messager des dieux, le plus rapide de l'Olympe."),
-    (100, "zeus", "Zeus", "dieux", "#fff0b0", "Le sommet de l'Olympe : tous tes records égalés en même temps."),
-    (110, "atlas", "Atlas", "titans", "#a488ff", "Le Titan qui porte le ciel sur ses épaules."),
-    (120, "chronos", "Chronos", "titans", "#d68cff", "Le maître du temps."),
+    (0, "sisyphe", "Sisyphe", "mortels", "#8a95a6", "Tout commence par un rocher à pousser, encore et encore.",
+     "Roi de Corinthe, condamné par les dieux à pousser un rocher jusqu'au sommet d'une colline, d'où il redescend toujours."),
+    (10, "icare", "Icare", "mortels", "#9eabbd", "Celui qui ose s'élever, même avec des ailes toutes neuves.",
+     "Fils de l'inventeur Dédale, il s'évade de Crète avec des ailes de plumes et de cire, et vole trop près du soleil."),
+    (20, "ladas", "Ladas", "mortels", "#b3bfcf", "La foulée du fond, celle qui dure.",
+     "Coureur de Sparte, vainqueur de la course de fond aux Jeux d'Olympie. Sa statue semblait prête à s'élancer."),
+    (30, "phidippides", "Phidippidès", "mortels", "#c9d3e0", "Le messager dont la course a inspiré le marathon.",
+     "Messager athénien. Selon Hérodote, il court d'Athènes à Sparte, près de 240 km, en deux jours ; la légende "
+     "le fait courir de Marathon à Athènes pour annoncer la victoire."),
+    (40, "ulysse", "Ulysse", "mortels", "#e1e8f1", "L'endurance du très long voyage.",
+     "Roi d'Ithaque, il met dix ans à rentrer chez lui après la guerre de Troie, malgré les tempêtes, les sirènes et le cyclope."),
+    (50, "persee", "Persée", "heros", "#4c9dff", "Les sandales ailées : la foulée devient légère.",
+     "Fils de Zeus, il vainc la Méduse avec les sandales ailées d'Hermès, le bouclier d'Athéna et le casque d'Hadès."),
+    (60, "atalante", "Atalante", "heros", "#35d7ff", "La coureuse que personne ne rattrapait.",
+     "Chasseresse élevée par une ourse, la plus rapide des mortels. Elle n'épouse que celui qui la bat à la course : "
+     "Hippomène gagne en semant trois pommes d'or."),
+    (70, "achille", "Achille", "heros", "#35f0b8", "« Aux pieds légers » : le plus rapide des héros.",
+     "Le plus grand guerrier de la guerre de Troie, plongé enfant dans le Styx : invulnérable, sauf au talon."),
+    (80, "talos", "Talos", "heros", "#d0915a", "Un vrai ultra, chaque jour.",
+     "Géant de bronze forgé par Héphaïstos pour garder la Crète. Il en faisait trois fois le tour chaque jour."),
+    (90, "heracles", "Héraclès", "heros", "#ff8a4a", "Douze travaux, aucun abandon.",
+     "Fils de Zeus, le plus fort des héros. Il accomplit douze travaux impossibles, du lion de Némée aux pommes d'or "
+     "des Hespérides, et finit par rejoindre l'Olympe."),
+    (100, "pan", "Pan", "dieux", "#a6e36b", "Le dieu des sentiers : te voilà parmi les Dieux.",
+     "Dieu des bergers, des montagnes et des lieux sauvages, mi-homme mi-bouc. Il court les crêtes en jouant de la syrinx."),
+    (110, "artemis", "Artémis", "dieux", "#d4ec78", "Les forêts et les montagnes, à grandes foulées.",
+     "Déesse de la chasse et de la nature sauvage, sœur jumelle d'Apollon. Elle parcourt forêts et montagnes avec son arc d'argent."),
+    (120, "apollon", "Apollon", "dieux", "#ffe066", "La lumière et la mesure : l'allure juste.",
+     "Dieu de la lumière, de la musique et de la poésie, à la lyre d'or. Les Jeux pythiques de Delphes étaient donnés en son honneur."),
+    (130, "hermes", "Hermès", "dieux", "#ffc35a", "Le plus rapide de l'Olympe.",
+     "Messager des dieux aux sandales ailées, dieu des voyageurs et des routes. Il porte le caducée."),
+    (140, "zeus", "Zeus", "dieux", "#fff0b0", "Le sommet de l'Olympe.",
+     "Roi des dieux, maître du ciel et de la foudre. Les Jeux olympiques étaient célébrés en son honneur."),
+    (150, "promethee", "Prométhée", "titans", "#ff8f70", "Le feu sacré : la flamme qui ne s'éteint plus.",
+     "Titan qui vole le feu aux dieux pour le donner aux hommes. Zeus le fait enchaîner sur le Caucase."),
+    (160, "hyperion", "Hypérion", "titans", "#ff9fd0", "Celui qui marche en haut.",
+     "Titan de la lumière céleste, « celui qui marche en haut ». Père du Soleil, de la Lune et de l'Aurore."),
+    (170, "ocean", "Océan", "titans", "#8fa8ff", "Faire le tour du monde, sans jamais s'arrêter.",
+     "L'aîné des Titans, fleuve immense qui encercle la Terre. Tous les fleuves et toutes les sources naissent de lui."),
+    (180, "atlas", "Atlas", "titans", "#a488ff", "Porter le ciel, sans jamais poser la charge.",
+     "Titan condamné par Zeus à porter le ciel sur ses épaules, aux confins du monde, là où le soleil se couche."),
+    (190, "cronos", "Cronos", "titans", "#d68cff", "Le maître du temps : les heures ne te font plus peur.",
+     "Roi des Titans avant Zeus. Il détrône son père Ouranos avec une faucille et règne sur l'âge d'or."),
+    (200, "ouranos", "Ouranos", "sommet", "#eaf6ff", "Le ciel tout entier : ton objectif long terme est atteint.",
+     "Le Ciel lui-même, premier roi de l'univers et père des Titans. Au-dessus de lui, il n'y a plus rien."),
 ]
 
 
@@ -194,8 +257,9 @@ def tiers(history: dict) -> dict:
     """Palier du jour (selon le niveau actuel), palier débloqué (selon le record, jamais perdu) et étapes suivantes."""
     now, best = history["marks"]["now"]["level"], history["best"]
     earned = _tier_at(best["level"])
-    out = {"all": [{"level": t[0], "key": t[1], "name": t[2], "group": t[3], "color": t[4], "text": t[5]} for t in TIERS],
-           "earned": earned, "today": _tier_at(now), "level": now, "record": {"level": best["level"], "date": best["date"]}}
+    out = {"all": [{"level": t[0], "key": t[1], "name": t[2], "group": t[3], "color": t[4], "text": t[5], "who": t[6]} for t in TIERS],
+           "earned": earned, "today": _tier_at(now), "level": now, "record": {"level": best["level"], "date": best["date"]},
+           "goal": history.get("goal_label")}
     today = out["today"]
     if today + 1 < len(TIERS):  # le palier au-dessus du niveau du jour
         out["climb"] = {"index": today + 1, "level": TIERS[today + 1][0], "gap": rnd(TIERS[today + 1][0] - now, 1)}

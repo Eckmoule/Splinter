@@ -19,12 +19,16 @@ const tint = computed(() => ZONES[zone.value.key][2])
 const marker = computed(() => `${(100 * (Math.max(LOW, Math.min(HIGH, props.phase.tsb)) - LOW)) / (HIGH - LOW)}%`)
 const option = computed(() => ({
   ...base({ grid: { left: 0, right: 10, top: 10, bottom: 0, containLabel: true } }),
-  tooltip: dateTip((v) => num(v)),
+  tooltip: dateTip((v, name) => (name === 'Fraîcheur' ? signed(v) : num(v))),
   xAxis: timeAxis(120),
   yAxis: yAxis((v) => num(v), { splitNumber: 3 }),
   series: [
     ...glow('Fond', props.fitness.map((f) => [f[0], f[1]]), C.cyan, { area: 0.28, pulse: true }),
     ...glow('Fatigue', props.fitness.map((f) => [f[0], f[2]]), C.orange, { width: 1.6 }),
+    ...glow('Fraîcheur', props.fitness.map((f) => [f[0], Math.round((f[1] - f[2]) * 10) / 10]), C.mint, {
+      width: 1.6, z: 4,
+      markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: 'rgba(255, 255, 255, 0.28)', type: [3, 4], width: 1 }, data: [{ yAxis: 0 }] },
+    }),
   ],
 }))
 </script>
@@ -58,8 +62,8 @@ const option = computed(() => ({
       <div><dt>Fraîcheur</dt><dd class="num" style="color: var(--mint)">{{ signed(phase.tsb) }}</dd><small>record de fond : {{ num(phase.peak.ctl) }}</small></div>
     </dl>
     <div class="chart">
-      <span class="small faint">Fond <i style="background: var(--cyan)" /> et fatigue <i style="background: var(--orange)" /> sur 4 mois</span>
-      <Chart :option="option" :height="120" fill label="Fond et fatigue des quatre derniers mois" />
+      <span class="small faint">Fond <i style="background: var(--cyan)" />, fatigue <i style="background: var(--orange)" /> et fraîcheur <i style="background: var(--mint)" /> sur 4 mois</span>
+      <Chart :option="option" :height="140" fill label="Fond, fatigue et fraîcheur des quatre derniers mois" />
     </div>
   </HudPanel>
 </template>

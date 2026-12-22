@@ -143,8 +143,10 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
   le mouvement au tempo de la fiche (glisser pour tourner autour, ralenti, muscles sollicités en orange).
   Séries à cocher, minuteur de récupération et de gainage (bip et vibration), écran gardé allumé ; à la fin,
   la séance est cochée dans le plan. Fonctionne aussi sur le téléphone.
-- **Odyssée** — tout ce qui a été fait : chaque sortie sur une double hélice, totaux, paliers de niveau (palier du jour selon le niveau actuel, record débloqué pour toujours)
-  (personnages de la mythologie, de Sisyphe à Chronos), distance reportée sur le globe, années comparées, médailles, records.
+- **Odyssée** — tout ce qui a été fait : chaque sortie sur une double hélice, totaux, 21 paliers de niveau
+  (Mortels, Héros, Dieux, Titans puis le sommet, de Sisyphe à Ouranos, chacun avec son histoire au survol ;
+  palier du jour selon le niveau actuel, record débloqué pour toujours), distance reportée sur le globe,
+  années comparées, médailles, records.
 - **Évolution** — la progression : radar semaine par semaine (curseur, boutons et flèches du clavier),
   avant / maintenant, FC à allure fixe, distance par battement, Fond / Fatigue / Fraîcheur, VO2max, volume,
   âge de forme, liens mesurés entre sommeil, charge et performance.
@@ -173,11 +175,15 @@ terminées dans le lanceur sont enregistrées dans `Data/plan/suivi.json`.
 
 - **Charge** : TRIMP de Banister, depuis la FC seconde par seconde. Fond = moyenne pondérée sur 42 jours,
   Fatigue = sur 7 jours, Fraîcheur = Fond − Fatigue.
-- **Radar et niveau** : 0 = mes 5 % de semaines les plus faibles, 100 = mes 5 % les meilleures (fenêtres
-  de 4 à 8 semaines). Aucune norme extérieure. L'échelle est figée une fois pour toutes (clé `scale` de
-  `Data/dashboard.json`, enregistrée dès 26 semaines de données) : battre son record donne plus de 100,
-  sans changer ce que valaient les jours passés, et la progression reste linéaire, sans plafond. Supprimer
-  la clé `scale` recalcule l'échelle sur tout l'historique.
+- **Radar** : 0 = mes 5 % de semaines les plus faibles, 100 = mes 5 % les meilleures (fenêtres de 4 à 8
+  semaines). L'échelle est figée une fois pour toutes (clé `scale.axes` de `Data/dashboard.json`, enregistrée
+  dès 26 semaines de données) : battre son record donne plus de 100, sans changer ce que valaient les jours
+  passés. Supprimer `scale.axes` recalcule l'échelle sur tout l'historique.
+- **Niveau** : le chemin vers un objectif long terme. Sur chaque axe, 0 = le même plus bas niveau,
+  200 = la valeur visée, enregistrée dans `scale.goal` (`{"label", "axes": {"fond", "volume", "grimpe",
+  "vo2", "moteur", "coeur", "hrv", "sommeil"}}`) ; sans objectif, 200 = deux fois l'écart entre mes pires et
+  mes meilleures semaines. Moyenne pondérée : endurance, volume et dénivelé 20 % chacun, VO2max et rendement
+  10 %, FC repos et HRV 7 %, sommeil 6 %. Linéaire, sans plafond, un palier tous les 10 points.
 - **Zones de fraîcheur** : sous −30 surcharge, −30 à −10 construction, −10 à 0 entretien, 0 à +10 prêt à
   courir, +10 à +15 repos, au-delà désentraînement.
 - **Même parcours** : sorties dont le tracé, rééchantillonné, reste en moyenne à moins de 120 m de celui de
