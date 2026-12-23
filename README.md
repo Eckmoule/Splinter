@@ -21,6 +21,7 @@ Sport/
 │       ├── fit_analysis.py   # analyse seconde par seconde des .fit (km, dérive, charge)
 │       ├── tracks.py         # tracés GPS compacts pour les cartes
 │       ├── export.py         # export course à pied lisible par Claude
+│       ├── brief.py          # résumé du dashboard pour Claude (cockpit.md)
 │       ├── sync.py           # point d'entrée de la synchro
 │       ├── sync_state.py     # une seule synchro à la fois, résultat de la dernière
 │       ├── nightly.py        # synchro automatique (tâche planifiée)
@@ -91,7 +92,8 @@ jour : `intraday` se remplit donc peu à peu, à chaque synchro, du plus récent
 ## Export pour Claude
 
 À la fin de chaque synchro, `splinter.export` régénère dans `Data/SplinterDrive` des fichiers
-compacts sur la course à pied : `LISEZMOI.md`, `courses.csv`, `tours.csv` (tous les tours de
+compacts sur la course à pied : `LISEZMOI.md`, `cockpit.md` (`splinter.brief` : résumé des pages Cockpit,
+Santé et Plan, mêmes chiffres qu'à l'écran), `guide_cockpit.md` (explication des calculs, du niveau et des paliers), `courses.csv`, `tours.csv` (tous les tours de
 l'historique), `semaines.csv`, `sante_quotidienne.csv`, et `sorties_recentes/` (un point toutes
 les 10 s pour les 10 dernières sorties, les plus anciennes sont supprimées à chaque export).
 Ce dossier est synchronisé par Google Drive pour ordinateur, ce qui permet d'en discuter avec
@@ -131,10 +133,12 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
 
 ### Pages
 
-- **Cockpit** — où j'en suis maintenant : forme du jour, dernière nuit, radar comparé à moi-même (il y a un
-  mois, il y a un an ou mon record, valeurs réelles et écarts), zone de fraîcheur, courbe du niveau sur
-  1 mois, 6 mois ou 1 an, « Toi contre toi » (mon fond face à celui de l'an dernier aux mêmes dates, duel
-  de la semaine, bilan de l'année), sorties de la semaine, prochaines missions.
+- **Cockpit** — où j'en suis, en moyennes sur plusieurs semaines : forme du jour, radar comparé à moi-même
+  (il y a un mois, il y a un an ou mon record, valeurs réelles et écarts, repliés sur téléphone), zone de
+  fraîcheur, courbe du niveau sur 1 mois, 6 mois, 1 an ou depuis le début, « Toi contre toi » (mon fond face
+  à celui de l'an dernier aux mêmes dates, duel de la semaine, bilan de l'année), sorties de la semaine,
+  prochaines missions. Une alerte sérieuse de la sentinelle (page Santé) s'affiche en tête, et met un point
+  orange sur Santé dans le menu.
 - **Plan** — le plan d'entraînement en cours, semaine par semaine, qui se remplit tout seul : chaque séance
   prévue est rapprochée de la sortie Garmin correspondante (FC et D+ comparés aux seuils du plan),
   les séances manquées et les sorties hors plan sont signalées. Une séance se corrige d'un clic (faite, pas
@@ -159,11 +163,12 @@ pour couper les animations. Ouvrir le dashboard ne lance pas de synchro.
   comparées montée par montée ; toutes les sorties avec recherche.
 - **Territoire** — toutes les sorties sur une seule carte : passages, dénivelé, cœur, cases de 200 m
   explorées ; l'histoire se rejoue dans le temps.
-- **Santé** — météo intérieure de chaque jour (sommeil, énergie au réveil, stress, récupération), avec le
-  détail heure par heure d'une journée ; constantes depuis le premier jour et records ; sentinelle (cinq
-  capteurs de nuit comparés à leur normale, un simple signal et pas un avis médical) ; réservoir
-  d'énergie ; anneau d'activité (minutes de l'OMS) ; horloge biologique, dette de sommeil et dernières
-  nuits ; ce qui aide et ce qui nuit (habitudes comparées à leur contraire) ; relief des journées sur 24 h.
+- **Santé** — le très court terme : la dernière nuit et six compteurs (HRV, FC repos, stress, sommeil, énergie
+  au réveil, fraîcheur), chacun avec sa valeur du jour, sa moyenne sur 7 jours, l'écart avec ma normale et la
+  tendance ; la sentinelle, qui surveille sept constantes et ne montre que celles qui se dégradent (un simple
+  signal, pas un avis médical) ; horloge du sommeil, dette de la semaine, régularité des horaires et
+  14 dernières nuits ; calendrier des six dernières semaines, coloré selon la récupération, avec le détail
+  heure par heure de chaque journée. En bas, la seule partie long terme : les constantes depuis le premier jour.
 
 Dans Missions, l'étoile met une sortie en avant comme course et le crayon la renomme. Les objectifs
 s'ajoutent et se modifient depuis le Cockpit. Ces réglages sont gardés dans `Data/dashboard.json`.
@@ -192,13 +197,18 @@ terminées dans le lanceur sont enregistrées dans `Data/plan/suivi.json`.
 - **Même parcours** : sorties dont le tracé, rééchantillonné, reste en moyenne à moins de 120 m de celui de
   la sortie, départ et arrivée à moins de 400 m, distance à 12 % près. Elles sont comparées par montée, ou par
   tiers du parcours quand il n'y en a pas.
-- **Météo intérieure** : note de 0 à 100 (sommeil 30 %, énergie au réveil 25 %, calme 20 %, récupération
-  25 %, HRV et FC repos comparées à leur normale des 60 jours précédents).
-- **Sentinelle** : un capteur s'écarte quand il dépasse sa normale des 30 nuits précédentes (température
-  +0,6 °C, respiration +1/min, SpO2 −2 points, FC repos +4 bpm, HRV −15 %, ou 2,5 fois sa dispersion) ;
-  elle s'allume quand au moins deux s'écartent la même nuit.
-- **Ce qui aide, ce qui nuit** : test de Welch, au moins 12 jours de chaque côté et t ≥ 2,5. Ce sont des
-  corrélations, pas des causes.
+- **Ma normale** (page Santé) : la médiane des 60 jours qui précèdent la semaine en cours, avec sa dispersion
+  habituelle. La semaine en cours n'en fait pas partie, pour qu'une dérive ne s'y fonde pas.
+- **Sentinelle** : deux niveaux, « à surveiller » et « sérieux ». HRV, FC repos et stress sont jugés sur leur
+  moyenne de 7 jours (HRV −4,5 puis −7 ms, FC repos +2,5 puis +4 bpm, stress +5 puis +8, ou 0,8 puis 1,3 fois
+  la dispersion si c'est plus) ; le sommeil sur la dette des 7 dernières nuits (5 h puis 7 h) ; la nuit sur ses
+  capteurs (température +0,6 °C, respiration +1/min, SpO2 −2 points, FC repos +4 bpm, HRV −15 %, ou 2,5 fois la
+  dispersion si c'est plus). Une dérive légère doit durer deux jours. Deux capteurs écartés la même nuit donnent
+  une alerte ; trois la rendent sérieuse, tout comme trois alertes en même temps.
+- **Besoin et dette de sommeil** : besoin = durée médiane des nuits notées 80 et plus sur 90 jours, entre 7 et
+  9 h ; dette = ce qui manque sur les 7 dernières nuits.
+- **Récupération** (calendrier) : note de 0 à 100, HRV de la nuit 40 %, score de sommeil 35 %, calme de la
+  journée 25 %. Pour la HRV et le stress, 60 = ma normale, et 20 points par dispersion.
 - **FC à allure fixe, distance par battement** : mesurées sur le plat, entre la 5e et la 60e minute ; la FC
   est ramenée à 15 °C.
 - **Terrain** : selon le D+ par kilomètre (plat sous 10 m, montagne à partir de 25 m), sans tenir compte
@@ -243,6 +253,9 @@ Mise en place, une fois :
 4. `python -m splinter.mobile` publie tout de suite ; ensuite, chaque synchro republie
    (`python -m splinter.sync --no-mobile` pour s'en passer, `python -m splinter.mobile --no-deploy` pour
    seulement fabriquer la copie dans `Data/mobile/site`).
+
+Sur le téléphone, la copie s'installe comme une application (icône, plein écran) : menu ⋮ puis « Ajouter à
+l'écran d'accueil » dans Chrome, Partager puis « Sur l'écran d'accueil » dans Safari.
 
 ### Fonds de carte
 

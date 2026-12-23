@@ -6,9 +6,17 @@ import { PAGES, current } from '../lib/router'
 import Icon from '../ui/Icon.vue'
 import TierIcon from '../ui/TierIcon.vue'
 
-// le logo prend l'insigne du palier du jour et mène aux paliers (Odyssée) ; le bandeau de ninja tant qu'il n'est pas connu
+// le logo prend l'insigne du palier du jour et mène aux paliers (Odyssée) ; le bandeau de ninja tant qu'il n'est pas connu.
+// Un point orange sur Santé quand la sentinelle donne une alerte sérieuse.
 const tiers = ref(null)
-const read = async () => { try { tiers.value = (await load('odyssee')).tiers } catch { tiers.value = null } }
+const alert = ref(false)
+const read = async () => {
+  try {
+    const cockpit = await load('cockpit')
+    tiers.value = cockpit.tiers
+    alert.value = !!cockpit.alert
+  } catch { tiers.value = null; alert.value = false }
+}
 onMounted(read)
 watch(dataVersion, read)
 const tier = computed(() => tiers.value?.all[tiers.value.today] ?? null)
@@ -35,6 +43,7 @@ const label = computed(() => (tier.value
       <li v-for="p in PAGES" :key="p.name">
         <a :href="`#/${p.path}`" :class="{ on: p.name === current.name }" :aria-current="p.name === current.name ? 'page' : undefined" :style="{ '--a': p.accent, '--b': p.accent2 }">
           <Icon :name="p.icon" :size="23" /><span>{{ p.label }}</span>
+          <i v-if="alert && p.name === 'sante'" class="dot" role="img" aria-label="Alerte de la sentinelle" title="Alerte de la sentinelle" />
         </a>
       </li>
     </ul>
@@ -49,6 +58,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
 li a { position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 13px; text-decoration: none; color: var(--ink-2); font-size: 16px; border: 1px solid transparent; transition: color 0.2s, background 0.25s; }
 li a:hover { color: var(--ink); background: rgba(126, 203, 255, 0.06); }
 li a svg { flex: none; transition: filter 0.3s, color 0.3s; }
+.dot { width: 10px; height: 10px; margin-left: auto; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 3px rgba(5, 11, 20, 0.9), 0 0 14px var(--orange); }
 li a.on { color: var(--ink); border-color: color-mix(in srgb, var(--a) 45%, transparent); background: linear-gradient(95deg, color-mix(in srgb, var(--a) 26%, transparent), transparent 90%); box-shadow: inset 0 0 22px -10px var(--a); }
 li a.on svg { color: var(--a); filter: drop-shadow(0 0 8px var(--a)); }
 li a.on::before { content: ''; position: absolute; left: -17px; top: 22%; bottom: 22%; width: 3px; border-radius: 3px; background: linear-gradient(var(--a), var(--b)); box-shadow: 0 0 14px var(--a); }
@@ -57,12 +67,14 @@ li a.on::before { content: ''; position: absolute; left: -17px; top: 22%; bottom
   .logo .name { display: none; } .logo { padding: 0; }
   li a { flex-direction: column; gap: 5px; padding: 11px 4px; font-size: 11.5px; width: 74px; text-align: center; }
   li a.on::before { left: -11px; }
+  .dot { position: absolute; top: 9px; left: calc(50% + 9px); margin: 0; }
 }
 @media (max-width: 860px) {
   .rail { position: fixed; inset: auto 0 0 0; height: auto; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line-2); background: rgba(5, 11, 20, 0.94); backdrop-filter: blur(14px); }
   .logo { display: none; }
   ul { flex-direction: row; justify-content: space-between; width: 100%; gap: 0; }
   li { flex: 1; } li a { width: auto; padding: 7px 0 5px; font-size: 10.5px; gap: 3px; }
+  .dot { top: 5px; }
   li a.on::before { left: 26%; right: 26%; top: -7px; bottom: auto; width: auto; height: 3px; }
 }
 </style>

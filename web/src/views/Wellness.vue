@@ -1,55 +1,50 @@
 <script setup>
-// Le corps au fil du temps : météo intérieure, constantes, sentinelle, énergie, activité, sommeil, constats, relief 24 h.
-import { onMounted, ref, shallowRef, watch } from 'vue'
-import { dataVersion, load, usePage } from '../lib/api'
+// Le très court terme : aujourd'hui et cette semaine, ce qui se dégrade, le sommeil, le calendrier récent ;
+// en bas, les constantes depuis le premier jour, seule partie long terme (le Cockpit s'en charge).
+import { usePage } from '../lib/api'
+import InfoTip from '../ui/InfoTip.vue'
 import PageState from '../ui/PageState.vue'
-import ActivityRing from '../wellness/ActivityRing.vue'
 import BioClock from '../wellness/BioClock.vue'
-import EnergyPanel from '../wellness/EnergyPanel.vue'
-import FactsPanel from '../wellness/FactsPanel.vue'
-import InsightsPanel from '../wellness/InsightsPanel.vue'
-import LandscapeHero from '../wellness/LandscapeHero.vue'
+import CalendarPanel from '../wellness/CalendarPanel.vue'
+import CounterCard from '../wellness/CounterCard.vue'
 import MetricExplorer from '../wellness/MetricExplorer.vue'
+import NightPanel from '../wellness/NightPanel.vue'
 import NightsPanel from '../wellness/NightsPanel.vue'
 import SentinelPanel from '../wellness/SentinelPanel.vue'
-import WeatherHero from '../wellness/WeatherHero.vue'
-import { decode } from '../wellness/day'
 
-const MIN_DAYS = 10 // en dessous, le relief n'a pas de sens
 const { data, error } = usePage('sante')
-const metric = ref('hr')
-const land = shallowRef(null)
-async function fetchLand() {
-  const key = metric.value
-  try {
-    const answer = decode(await load(`paysage/${key}`))
-    if (key === metric.value) land.value = { key, ...answer }
-  } catch { /* le reste de la page s'affiche sans le relief */ }
-}
-onMounted(fetchLand)
-watch([metric, dataVersion], fetchLand)
 </script>
 
 <template>
   <div>
     <PageState v-if="!data" :error="error" />
     <div v-else class="page">
-      <WeatherHero v-if="data.weather.today" :weather="data.weather" :today="data.today" />
-      <header class="section"><h2>Tes constantes</h2><p>Chaque mesure depuis le premier jour, et ce qu'elle raconte aujourd'hui.</p></header>
-      <MetricExplorer :health="data" />
-      <FactsPanel class="span-12" :facts="data.facts" />
-      <SentinelPanel :sentinel="data.sentinel" />
-      <header class="section"><h2>Ton énergie</h2><p>Ce qui recharge ta batterie, ce qui la vide, et tes minutes d'activité.</p></header>
-      <EnergyPanel class="span-7" :energy="data.energy" />
-      <ActivityRing class="span-5" :activity="data.activity" />
-      <header class="section"><h2>Ton sommeil</h2><p>Le moment où tu progresses vraiment.</p></header>
-      <BioClock class="span-12" :clock="data.clock" />
-      <NightsPanel v-if="data.nights.length" class="span-12" :nights="data.nights" />
-      <InsightsPanel :insights="data.insights" />
-      <template v-if="land && land.dates.length >= MIN_DAYS">
-        <header class="section"><h2>Tes journées en relief</h2><p>Chaque ligne est une journée sur 24 h : les vallées sont tes nuits, les sommets tes efforts.</p></header>
-        <LandscapeHero :key="`${land.dates.length} ${data.today}`" :health="data" :land="land" :metric="land.key" @metric="(m) => (metric = m)" />
+      <header class="section first">
+        <h2>Aujourd'hui et cette semaine</h2>
+        <p>La valeur du jour, ta moyenne sur 7 jours et leur écart avec ta normale. <InfoTip label="Ta normale">Ta normale : la valeur du milieu (médiane) des 60 jours qui précèdent ta semaine en cours. La bande claire des mini-courbes montre tes variations habituelles autour d'elle. La tendance compare tes 7 derniers jours aux 7 d'avant.</InfoTip></p>
+      </header>
+      <NightPanel v-if="data.night" class="night" :night="data.night" :today="data.today" />
+      <div class="counters" :class="{ wide: !data.night }"><CounterCard v-for="(c, i) in data.counters" :key="c.key" :counter="c" :today="data.today" :delay="60 + i * 50" /></div>
+      <SentinelPanel class="span-12" :sentinel="data.sentinel" :today="data.today" />
+      <template v-if="data.clock">
+        <header class="section"><h2>Ton sommeil</h2><p>Tes horaires, ta dette de la semaine et tes dernières nuits.</p></header>
+        <BioClock class="span-12" :clock="data.clock" />
+        <NightsPanel v-if="data.nights.length" class="span-12" :nights="data.nights" />
       </template>
+      <header class="section"><h2>Calendrier récent</h2><p>Comment tu as récupéré, et les jours où tu as couru.</p></header>
+      <CalendarPanel class="span-12" :calendar="data.calendar" :today="data.today" />
+      <header class="section"><h2>Tes constantes</h2><p>La vue long terme : chaque mesure depuis le premier jour.</p></header>
+      <MetricExplorer :health="data" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.first { margin-top: 0; }
+.section .tip { vertical-align: middle; margin: -4px 0; }
+.night { grid-column: span 4; }
+.counters { grid-column: span 8; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.counters.wide { grid-column: 1 / -1; }
+@media (max-width: 1280px) { .night, .counters { grid-column: 1 / -1; } }
+@media (max-width: 860px) { .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+</style>

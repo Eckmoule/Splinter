@@ -24,11 +24,11 @@ const last = computed(() => { const i = props.points.findLastIndex((v) => v != n
 </script>
 
 <template>
-  <svg class="spark" :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none" aria-hidden="true">
+  <svg class="spark" :viewBox="`0 0 ${width} ${height}`" :style="{ height: `${height}px` }" preserveAspectRatio="none" aria-hidden="true">
     <defs><linearGradient :id="id"><stop offset="0" :stop-color="color" stop-opacity="0.15" /><stop offset="1" :stop-color="color" /></linearGradient></defs>
     <rect v-if="low != null" x="0" :width="width" :y="scale.y(high)" :height="Math.max(0, scale.y(low) - scale.y(high))" :fill="color" opacity="0.09" rx="3" />
     <path :d="path" fill="none" :stroke="`url(#${id})`" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" :style="{ filter: `drop-shadow(0 0 5px ${color})` }" />
-    <circle v-if="last" :cx="last.x" :cy="last.y" r="3" :fill="color" />
+    <path v-if="last" :d="`M${last.x} ${last.y}h.001`" fill="none" :stroke="color" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke" />
   </svg>
 </template>
 

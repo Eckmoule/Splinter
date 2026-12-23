@@ -1,81 +1,62 @@
-"""Page Santé : météo intérieure, constantes, sentinelle, énergie, sommeil, activité, constats, courbes sur 24 h.
+"""Page Santé : aujourd'hui et cette semaine, sentinelle, sommeil, calendrier récent, et les constantes depuis le premier jour.
 Les calculs sont dans `body`."""
 
-import base64
 import json
 from datetime import date, timedelta
 
 from splinter.api import body
 from splinter.api.store import Store, connect, each_day, rnd
-from splinter.intraday import BINS, MISSING, RECALL_TRIES
+from splinter.intraday import MISSING
 
-SERIES = {
-    "sleep_s": 0, "deep_s": 0, "light_s": 0, "rem_s": 0, "awake_s": 0, "sleep_score": 0, "bed_min": 0, "wake_min": 0,
-    "hrv_night": 0, "rhr": 0, "stress_avg": 0, "steps": 0, "active_kcal": 0, "bb_wake": 0,
-    "respiration": 1, "spo2": 1, "skin_temp_dev_c": 1, "moderate_min": 0, "vigorous_min": 0,
+SERIES = {  # constantes depuis le premier jour : clé -> décimales
+    "sleep_s": 0, "sleep_score": 0, "hrv_night": 0, "rhr": 0, "stress_avg": 0, "bb_wake": 0, "steps": 0, "active_kcal": 0,
+    "moderate_min": 0, "vigorous_min": 0, "respiration": 1, "spo2": 1, "skin_temp_dev_c": 1,
 }
-WORN_STEPS = 2000     # en dessous, la montre n'a sans doute pas été portée de la journée
-QUARTERS = 96         # courbes sur 24 h : un point par quart d'heure
-MIN_MEASURED = 0.35   # part minimale de la journée pour être affichée
+NIGHTS = 14
 
 
-def _facts(s: Store) -> list[dict]:
-    """Quelques chiffres marquants, sur les journées où la montre a été portée."""
-    worn = [(d, h) for d, h in sorted(s.days.items()) if h.get("sleep_s") and (h.get("steps") or 0) >= WORN_STEPS]
-    out = []
-
-    def best(key, label, field, unit, pick, show=rnd):
-        values = [(d, h[field]) for d, h in worn if h.get(field) is not None]
-        if values:
-            d, v = pick(values, key=lambda x: x[1])
-            out.append({"key": key, "label": label, "value": show(v), "unit": unit, "date": d})
-
-    best("night", "Plus longue nuit", "sleep_s", "s", max)
-    best("score", "Meilleur score de sommeil", "sleep_score", "/100", max)
-    best("hrv", "HRV la plus haute", "hrv_night", "ms", max)
-    best("rhr", "FC de repos la plus basse", "rhr", "bpm", min)
-    best("calm", "Journée la plus calme", "stress_avg", "de stress", min)
-    best("active", "Journée la plus active", "active_kcal", "kcal", max)
-    return out
+def _sleep_details(s: Store, count: int) -> list[tuple[str, dict]]:
+    """Phases et FC minute par minute des dernières nuits connues, de la plus récente à la plus ancienne."""
+    if "sleep_detail" not in s.tables:
+        return []
+    with connect() as db:
+        return [(r["date"], json.loads(r["value"])) for r in
+                db.execute("SELECT date, value FROM sleep_detail WHERE date <= ? ORDER BY date DESC LIMIT ?", (s.today.isoformat(), count))]
 
 
-def _run_slot(s: Store, r: dict) -> list:
-    """[jour depuis le début, km, minute de départ, durée en minutes, identifiant]"""
-    hour, minute = r["start"][11:16].split(":")
-    return [(date.fromisoformat(r["date"]) - s.first_day).days, rnd(r["km"], 1), int(hour) * 60 + int(minute), rnd(r["elapsed_s"] / 60), r["id"]]
+def last_night(s: Store, details: dict[str, dict]) -> dict | None:
+    """Dernière nuit : durées, phases minute par minute si elles sont connues, comparaison à ta normale."""
+    day = next((s.ago(i) for i in range(5) if (s.days.get(s.ago(i).isoformat()) or {}).get("sleep_s")), None)
+    if not day:
+        return None
+    h, i = s.days[day.isoformat()], (day - s.first_day).days
+    _, cols = body._columns(s)
+    usual = {k: body.normal(cols[k], i) for k in ("sleep_s", "sleep_score", "deep_s", "rem_s")}
+    keys = ("sleep_s", "deep_s", "light_s", "rem_s", "awake_s", "sleep_score", "bed_min", "wake_min")
+    return {"date": day.isoformat(), **{k: h.get(k) for k in keys}, "detail": details.get(day.isoformat()),
+            "normal": {k: rnd(v[0]) if v else None for k, v in usual.items()}}
 
 
 def build(s: Store) -> dict:
     days = list(each_day(s.first_day, s.today))
     series = {k: [rnd((s.days.get(d.isoformat()) or {}).get(k), digits) for d in days] for k, digits in SERIES.items()}
+    details = _sleep_details(s, NIGHTS)
     nights = []
-    if "sleep_detail" in s.tables:
-        with connect() as db:
-            for r in db.execute("SELECT date, value FROM sleep_detail ORDER BY date DESC LIMIT 14"):
-                h, detail = s.days.get(r["date"]) or {}, json.loads(r["value"])
-                nights.append({"date": r["date"], "start_local_ms": detail["start_local_ms"], "minutes": detail["minutes"],
-                               "stages": detail["stages"], "score": h.get("sleep_score"), "sleep_s": h.get("sleep_s")})
-    return {"today": s.today.isoformat(), "start": s.first_day.isoformat(), "n": len(days), "series": series, "nights": nights,
-            "facts": _facts(s), "runs": [_run_slot(s, r) for r in s.runs],
-            "weather": body.weather_page(s), "sentinel": body.sentinel(s), "energy": body.energy(s, _recent_curves(s)),
-            "clock": body.clock(s), "activity": body.activity(s), "insights": body.insights(s)}
-
-
-def _recent_curves(s: Store) -> dict[str, tuple]:
-    """Stress et Body Battery des derniers jours mesurés, tranche par tranche (pour savoir ce qui vide la batterie)."""
-    if "intraday" not in s.tables:
-        return {}
-    since = (s.today - timedelta(days=body.CAUSE_DAYS + 7)).isoformat()
-    with connect() as db:
-        return {r["date"]: (r["stress"], r["bb"]) for r in db.execute("SELECT date, stress, bb FROM intraday WHERE date >= ? AND bb IS NOT NULL", (since,))}
+    for iso, detail in details:
+        h = s.days.get(iso) or {}
+        nights.append({"date": iso, "start_local_ms": detail["start_local_ms"], "minutes": detail["minutes"], "stages": detail["stages"],
+                       "score": h.get("sleep_score"), "sleep_s": h.get("sleep_s")})
+    return {"today": s.today.isoformat(), "start": s.first_day.isoformat(), "n": len(days), "series": series,
+            "night": last_night(s, dict(details)), "counters": body.counters(s), "sentinel": body.sentinel(s),
+            "clock": body.clock(s), "nights": nights, "calendar": body.calendar(s)}
 
 
 def day(s: Store, iso: str) -> dict | None:
-    """Une journée heure par heure : FC, stress et Body Battery (tranches de 5 min), sommeil, sorties, météo."""
+    """Une journée heure par heure : FC, stress et Body Battery (tranches de 5 min), sommeil, sorties, récupération."""
     d = date.fromisoformat(iso)
     if not s.first_day <= d <= s.today:
         return None
-    h = s.days.get(iso) or {}
+    h, i = s.days.get(iso) or {}, (d - s.first_day).days
     with connect() as db:
         row = db.execute("SELECT hr, stress, bb FROM intraday WHERE date=?", (iso,)).fetchone() if "intraday" in s.tables else None
         night = db.execute("SELECT value FROM sleep_detail WHERE date=?", (iso,)).fetchone() if "sleep_detail" in s.tables else None
@@ -89,29 +70,7 @@ def day(s: Store, iso: str) -> dict | None:
             "steps", "active_kcal", "moderate_min", "vigorous_min", "respiration", "spo2", "skin_temp_dev_c")
     acts = [{"id": a["id"], "name": a["name"], "run": a["run"], "km": rnd(a["km"], 1), "minutes": rnd(a["elapsed_s"] / 60),
              "start": int(a["start"][11:13]) * 60 + int(a["start"][14:16])} for a in s.activities if a["date"] == iso and a.get("start")]
-    return {"date": iso, "weather": body.weather(s)["days"][(d - s.first_day).days], "summary": {k: h.get(k) for k in keys},
+    return {"date": iso, "recovery": body.recovery(s)[i], "summary": {k: h.get(k) for k in keys},
             "bed_min": h.get("bed_min"), "wake_min": h.get("wake_min"), "next_bed_min": nxt.get("bed_min"),
             "hr": curve(row["hr"]) if row else None, "stress": curve(row["stress"]) if row else None, "bb": curve(row["bb"]) if row else None,
-            "night": stages, "activities": acts, "signals": body.sentinel_flags(s).get(iso, [])}
-
-
-def landscape(s: Store, metric: str) -> dict:
-    """Courbe de chaque journée mesurée (FC, stress ou Body Battery), un octet par quart d'heure, 255 = pas de mesure.
-
-    Les journées sont celles où la FC est connue : les trois mesures partagent donc les mêmes dates.
-    `waiting` : journées encore archivées chez Garmin, récupérées peu à peu à chaque synchro."""
-    dates, data, waiting = [], bytearray(), 0
-    if "intraday" in s.tables:
-        per = BINS // QUARTERS
-        with connect() as db:
-            waiting = db.execute("""SELECT COUNT(*) FROM intraday i JOIN daily_health h USING (date)
-                                    WHERE i.hr IS NULL AND i.tries < ? AND h.max_hr IS NOT NULL""", (RECALL_TRIES,)).fetchone()[0]
-            for r in db.execute(f"SELECT date, hr, {metric} AS v FROM intraday WHERE hr IS NOT NULL ORDER BY date"):
-                if r["date"] != s.today.isoformat() and sum(v != MISSING for v in r["hr"]) < BINS * MIN_MEASURED:
-                    continue
-                blob = r["v"] or bytes([MISSING]) * BINS
-                dates.append(r["date"])
-                for i in range(0, BINS, per):
-                    known = [v for v in blob[i:i + per] if v != MISSING]
-                    data.append(round(sum(known) / len(known)) if known else MISSING)
-    return {"metric": metric, "bins": QUARTERS, "dates": dates, "data": base64.b64encode(data).decode(), "waiting": waiting}
+            "night": stages, "activities": acts, "signals": body.night_flags(s, i)}

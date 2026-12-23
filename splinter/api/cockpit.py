@@ -1,66 +1,11 @@
 """Page Cockpit : où j'en suis à l'instant T, mon niveau, toi contre toi, et les prochaines missions."""
 
-import json
 import math
 import statistics
 from datetime import date, timedelta
 
-from splinter.api import form
-from splinter.api.store import Store, connect, each_day, mean, monday, parse_day, rnd
-
-FOCUS_MIN_GAP = 92          # au-delà de 92 % de la cible, le point n'est pas cité par le mot du maître
-BASELINE_DAYS = 60
-SPARK_DAYS = 45
-
-VITALS = [
-    {"key": "hrv_night", "label": "HRV nocturne", "unit": "ms", "domain": "recup", "better": "up"},
-    {"key": "rhr", "label": "FC repos", "unit": "bpm", "domain": "coeur", "better": "down"},
-    {"key": "stress_avg", "label": "Stress", "unit": "", "domain": "coeur", "better": "down", "full_day": True},
-    {"key": "bb_wake", "label": "Énergie au réveil", "unit": "%", "domain": "energie", "better": "up"},
-    {"key": "respiration", "label": "Respiration", "unit": "/min", "domain": "recup", "better": "none", "digits": 1},
-    {"key": "steps", "label": "Pas", "unit": "", "domain": "energie", "better": "up", "full_day": True},
-    {"key": "active_kcal", "label": "Calories actives", "unit": "kcal", "domain": "energie", "better": "up", "full_day": True},
-]
-
-
-def _vital(s: Store, spec: dict) -> dict | None:
-    """Dernière valeur (jour complet pour les cumuls), comparée à la normale des 60 jours précédents."""
-    first = 1 if spec.get("full_day") else 0
-    found = next(((s.ago(i), s.days[s.ago(i).isoformat()][spec["key"]]) for i in range(first, 8)
-                  if (s.days.get(s.ago(i).isoformat()) or {}).get(spec["key"]) is not None), None)
-    if not found:
-        return None
-    day, value = found
-    base = s.health_values(spec["key"], day - timedelta(days=1), BASELINE_DAYS)
-    out = {k: spec[k] for k in ("key", "label", "unit", "domain", "better")}
-    digits = spec.get("digits", 0)
-    out.update(value=rnd(value, digits), date=day.isoformat(),
-               spark=[rnd((s.days.get((day - timedelta(days=i)).isoformat()) or {}).get(spec["key"]), digits)
-                      for i in range(SPARK_DAYS - 1, -1, -1)])
-    if len(base) >= 20:
-        m, sd = statistics.fmean(base), statistics.pstdev(base)
-        out.update(normal=rnd(m, digits), low=rnd(max(0.0, m - sd), digits), high=rnd(m + sd, digits))
-        z = (value - m) / sd if sd else 0
-        side = "normal" if abs(z) < 0.6 else "up" if z > 0 else "down"
-        out["state"] = ("neutral" if spec["better"] == "none" or side == "normal"
-                        else "good" if side == spec["better"] else "watch")
-    return out
-
-
-def night(s: Store) -> dict | None:
-    """Dernière nuit : durées, phases minute par minute si elles sont connues, comparaison à la normale."""
-    day = next((s.ago(i) for i in range(5) if (s.days.get(s.ago(i).isoformat()) or {}).get("sleep_s")), None)
-    if not day:
-        return None
-    h = s.days[day.isoformat()]
-    detail = None
-    if "sleep_detail" in s.tables:
-        with connect() as db:
-            row = db.execute("SELECT value FROM sleep_detail WHERE date=?", (day.isoformat(),)).fetchone()
-            detail = json.loads(row[0]) if row else None
-    keys = ("sleep_s", "deep_s", "light_s", "rem_s", "awake_s", "sleep_score", "bed_min", "wake_min", "hrv_night", "sleep_hr")
-    return {"date": day.isoformat(), **{k: h.get(k) for k in keys}, "detail": detail,
-            "normal": {k: rnd(mean(s.health_values(k, day - timedelta(days=1), 28))) for k in ("sleep_s", "deep_s", "rem_s", "sleep_score")}}
+from splinter.api import body, form
+from splinter.api.store import Store, each_day, monday, parse_day, rnd
 
 
 def week(s: Store) -> dict:
@@ -205,55 +150,17 @@ def mirror(s: Store, goals: list[dict]) -> dict | None:
     return out
 
 
-# --- le mot du maître -------------------------------------------------------------------------
-
-def sensei(index: dict, ph: dict, focus: list[dict], next_goal: dict | None) -> str:
-    """Conseil du jour, construit par règles à partir des indicateurs affichés sur la page."""
-    score = index["score"]
-    parts = {p["key"]: p for p in index["parts"]}
-    weakest = min(index["parts"], key=lambda p: p["score"], default=None)
-    if score is None:
-        first = "Je n'ai pas encore vu ta nuit. Lance une mise à jour et reviens me voir."
-    elif ph["key"] == "surcharge":
-        first = "Le bambou qui plie ne rompt pas : ta charge a bondi, accorde-toi deux jours faciles."
-    elif score >= 75:
-        first = "Tous les signaux sont au vert. Si tu as une séance exigeante en tête, c'est aujourd'hui."
-    elif score >= 60:
-        first = "Bons signaux ce matin. Une sortie facile te fera progresser sans entamer tes réserves."
-    elif score >= 45:
-        first = "Ton corps est dans sa normale. Reste en endurance et garde l'intensité pour un meilleur jour."
-    else:
-        first = "Ton corps demande du repos. Marcher, s'étirer, dormir : c'est aussi de l'entraînement."
-    second = ""
-    if score is not None and weakest and weakest["score"] < 40:
-        second = {"hrv": "Ta HRV est basse par rapport à ta normale.", "rhr": "Ta fréquence au repos est plus haute que d'habitude.",
-                  "sleep": "La nuit a été courte ou agitée.", "energy": "Tu as peu d'énergie en réserve ce matin.",
-                  "fresh": "La fatigue des derniers entraînements est encore là."}[weakest["key"]]
-    elif parts.get("fresh") and parts["fresh"]["score"] >= 85 and ph["key"] != "pic":
-        second = "Tes jambes sont très fraîches : le moment est bon pour relancer la machine."
-    third = ""
-    if next_goal and next_goal["days_left"] <= 200:
-        weeks = next_goal["days_left"] // 7
-        third = f"{next_goal['name']} est dans {weeks} semaines : chaque sortie compte."
-    elif focus:
-        third = focus[0]["action"]
-    return " ".join(x for x in (first, second, third) if x)
-
-
 def build(s: Store) -> dict:
     history = form.history(s)
-    index, ph = form.today_index(s), form.phase(s)
-    focus = [f for f in form.focus(s) if f["progress"] < FOCUS_MIN_GAP]
     ahead = missions(s)
+    weekly = {x["date"]: x["level"] for x in [*history["slices"], history["best"]]}  # avec le jour du record, qui tombe entre deux semaines
     return {
-        "date": s.today.isoformat(), "index": index, "phase": ph,
+        "date": s.today.isoformat(), "index": form.today_index(s), "phase": form.phase(s), "alert": body.serious_alert(s),
         "radar": {"axes": history["axes"], "marks": history["marks"], "best": history["best"], "frozen_on": history["frozen_on"],
                   "goal_label": history["goal_label"], "top": history["top"]},
-        "levels": history["daily"], "tiers": form.tiers(history),
+        "levels": history["daily"], "levels_weekly": sorted(weekly.items()), "tiers": form.tiers(history),
         "fitness": [[f["date"], rnd(f["ctl"], 1), rnd(f["atl"], 1)] for f in s.fitness[-120:]],
-        "vitals": [v for v in (_vital(s, spec) for spec in VITALS) if v],
-        "night": night(s), "week": week(s), "missions": ahead, "mirror": mirror(s, ahead),
-        "sensei": sensei(index, ph, focus, ahead[0] if ahead else None),
+        "week": week(s), "missions": ahead, "mirror": mirror(s, ahead),
         "last_run": (lambda r: {"id": r["id"], "name": r["name"], "date": r["date"], "km": rnd(r["km"], 1),
                                 "minutes": rnd(r["moving_s"] / 60), "avg_hr": rnd(r["avg_hr"]), "d_plus": rnd(r["d_plus"])})(s.runs[-1])
         if s.runs else None,

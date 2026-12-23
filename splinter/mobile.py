@@ -85,8 +85,6 @@ def build(out: Path = SITE) -> Path:
     for name, page in [("cockpit", cockpit.build), ("odyssee", odyssey.build), ("evolution", evolution.build),
                        ("missions", runs.build), ("territoire", territory.build), ("sante", wellness.build)]:
         size += _dump(api / f"{name}.json", page(s))
-    for metric in ("hr", "stress", "bb"):
-        size += _dump(api / "paysage" / f"{metric}.json", wellness.landscape(s, metric))
     for activity_id in s.by_id:
         size += _dump(api / "sortie" / f"{activity_id}.json", runs.detail(s, activity_id))
     day = s.first_day

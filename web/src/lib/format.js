@@ -67,4 +67,6 @@ export function when(iso) {
   if (d.toDateString() === new Date(Date.now() - 86400000).toDateString()) return `hier à ${hm}`
   return `le ${d.getDate()} ${MONTHS[d.getMonth()]} à ${hm}`
 }
+/** Minuscule en tête, pour enchaîner dans une phrase ; les sigles (FC, HRV) restent tels quels. */
+export const uncap = (s) => (/^\p{Lu}\p{Ll}/u.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s)
 export const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '')

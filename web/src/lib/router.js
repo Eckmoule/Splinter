@@ -10,7 +10,7 @@ export const PAGES = [
   { name: 'evolution', path: 'evolution', label: 'Évolution', tagline: 'Ta progression dans le temps', icon: 'evolution', accent: '#35f0b8', accent2: '#b8f34a', ...page(() => import('../views/Evolution.vue')) },
   { name: 'missions', path: 'missions', label: 'Missions', tagline: 'Tes courses, en relief', icon: 'missions', accent: '#ffa04a', accent2: '#ffd56a', ...page(() => import('../views/Missions.vue')) },
   { name: 'territoire', path: 'territoire', label: 'Territoire', tagline: 'Partout où tu as laissé ta trace', icon: 'territoire', accent: '#ff6a5c', accent2: '#ffc44d', ...page(() => import('../views/Territory.vue')) },
-  { name: 'sante', path: 'sante', label: 'Santé', tagline: 'Ton corps, jour et nuit', icon: 'sante', accent: '#ff6aa2', accent2: '#a488ff', ...page(() => import('../views/Wellness.vue')) },
+  { name: 'sante', path: 'sante', label: 'Santé', tagline: 'Ton corps en ce moment', icon: 'sante', accent: '#ff6aa2', accent2: '#a488ff', ...page(() => import('../views/Wellness.vue')) },
 ]
 
 const hash = ref(location.hash)

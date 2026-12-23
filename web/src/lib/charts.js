@@ -12,7 +12,7 @@ export const alpha = (hex, a) => `${hex}${Math.round(a * 255).toString(16).padSt
 export const fade = (color, top = 0.35, bottom = 0) => ({
   type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: alpha(color, top) }, { offset: 1, color: alpha(color, bottom) }],
 })
-export const along = (from, to) => ({ type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: from }, { offset: 1, color: to }] })
+const along = (from, to) => ({ type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: from }, { offset: 1, color: to }] })
 
 export const base = (extra = {}) => ({
   textStyle: { fontFamily: FONT, color: C.ink2, fontSize: 12 },

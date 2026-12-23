@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { dayShort } from '../lib/format'
 import CountUp from '../ui/CountUp.vue'
 import HudPanel from '../ui/HudPanel.vue'
+import Icon from '../ui/Icon.vue'
 import InfoTip from '../ui/InfoTip.vue'
 import RingGauge from '../ui/RingGauge.vue'
 const props = defineProps({ index: Object })
@@ -22,6 +23,7 @@ const tone = computed(() => (props.index.score >= 60 ? ['#35d7ff', '#35f0b8'] : 
           <i><u :style="{ width: `${p.score}%` }" :class="p.score >= 60 ? 'hi' : p.score >= 35 ? 'mid' : 'lo'" /></i>
         </li>
       </ul>
+      <a class="more small" href="#/sante">Le détail dans Santé <Icon name="chevron" :size="15" /></a>
     </div>
   </HudPanel>
 </template>
@@ -29,6 +31,8 @@ const tone = computed(() => (props.index.score >= 60 ? ['#35d7ff', '#35f0b8'] : 
 <style scoped>
 .wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 strong { font-size: 54px; font-weight: 600; line-height: 1; }
+.more { display: inline-flex; align-items: center; gap: 3px; padding: 4px 0; color: var(--ink-2); text-decoration: none; }
+.more:hover { color: var(--accent); }
 .word { font-size: 15px; color: var(--ink-2); }
 ul { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 11px; }
 li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 14px; }

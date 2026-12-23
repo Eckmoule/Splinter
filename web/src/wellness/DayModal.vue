@@ -1,14 +1,13 @@
 <script setup>
-// Une journée heure par heure : FC, stress, Body Battery, sommeil et sorties, avec sa météo.
+// Une journée heure par heure : FC, stress, Body Battery, sommeil et sorties, avec sa note de récupération.
 import { computed, ref, watch } from 'vue'
 import { load } from '../lib/api'
 import { C, alpha, base, bubble, row, tooltip } from '../lib/charts'
 import { addDays, cap, day, duration, hour, num, toDate } from '../lib/format'
 import Chart from '../ui/Chart.vue'
 import Modal from '../ui/Modal.vue'
-import WeatherIcon from './WeatherIcon.vue'
 
-const props = defineProps({ date: String, names: Object, max: String })
+const props = defineProps({ date: String, max: String })
 const emit = defineEmits(['close', 'go'])
 const data = ref(null)
 const error = ref('')
@@ -23,6 +22,7 @@ watch(() => props.date, async (iso) => {
 
 const WEEKDAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
 const title = computed(() => cap(`${WEEKDAYS[toDate(props.date).getDay()]} ${day(props.date)}`))
+const COLOR = { top: 'var(--mint)', ok: 'var(--blue)', meh: 'var(--orange)', low: 'var(--bad)' }
 const SENSOR = { skin_temp_dev_c: 'température', respiration: 'respiration', spo2: 'oxygène', rhr: 'FC repos', hrv_night: 'HRV' }
 const STAGES = { deep: ['Profond', '#7d4dff'], light: ['Léger', '#8fb7ff'], rem: ['Paradoxal', '#ff6aa2'], awake: ['Éveil', '#ffd56a'] }
 const LEVEL = ['awake', 'rem', 'light', 'deep']
@@ -91,11 +91,8 @@ const signals = computed(() => (data.value?.signals ?? []).map((k) => SENSOR[k])
 <template>
   <Modal :title="title" wide @close="emit('close')">
     <div class="bar">
-      <div v-if="data?.weather" class="wx">
-        <WeatherIcon :code="data.weather.code" :signal="data.weather.signal >= 2" :size="54" />
-        <span><b>{{ names[data.weather.code] }}</b><small class="faint num">{{ num(data.weather.score) }}/100</small></span>
-      </div>
-      <span v-else-if="data" class="faint small">Pas assez de mesures pour la météo de ce jour.</span>
+      <p v-if="data?.recovery" class="mark"><i :style="{ '--c': COLOR[data.recovery.level] }" /><b>{{ data.recovery.name }}</b><span class="muted num">récupération {{ num(data.recovery.score) }}/100</span></p>
+      <span v-else-if="data" class="faint small">Pas assez de mesures pour noter la récupération de ce jour.</span>
       <div class="nav">
         <button type="button" class="btn round" aria-label="Jour précédent" title="Jour précédent" @click="emit('go', addDays(date, -1))"><span aria-hidden="true">‹</span></button>
         <button type="button" class="btn round" aria-label="Jour suivant" title="Jour suivant" :disabled="max && date >= max" @click="emit('go', addDays(date, 1))"><span aria-hidden="true">›</span></button>
@@ -106,7 +103,7 @@ const signals = computed(() => (data.value?.signals ?? []).map((k) => SENSOR[k])
       <ul class="chips">
         <li v-for="c in chips" :key="c.label"><span class="small muted">{{ c.label }}</span><b class="num">{{ c.value }}</b><small class="faint">{{ c.note }}</small></li>
       </ul>
-      <p v-if="signals.length" class="signal small">Sentinelle : {{ signals.join(', ') }} en dehors de leur normale cette nuit-là. Un simple signal, pas un avis médical.</p>
+      <p v-if="signals.length" class="signal small">Cette nuit-là, hors de ta normale : {{ signals.join(', ') }}. Un simple signal, pas un avis médical.</p>
       <template v-if="data.hr || data.bb">
         <p class="legend small"><span><i style="background: #ff6aa2" />Cœur</span><span><i style="background: var(--mint)" />Énergie (Body Battery)</span><span><i style="background: #ffa04a; opacity: .6" />Stress</span><span><i style="background: #7d4dff; opacity: .5" />Sommeil</span><span><i style="background: var(--gold); opacity: .5" />Sorties</span>
           <template v-if="data.night"><span v-for="(s, k) in STAGES" :key="k"><i :style="{ background: s[1] }" />{{ s[0] }}</span></template></p>
@@ -120,7 +117,8 @@ const signals = computed(() => (data.value?.signals ?? []).map((k) => SENSOR[k])
 
 <style scoped>
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.wx { display: flex; align-items: center; gap: 12px; } .wx span { display: flex; flex-direction: column; line-height: 1.2; } .wx b { font-size: 20px; font-weight: 500; }
+.mark { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; } .mark b { font-size: 20px; font-weight: 500; }
+.mark i { width: 12px; height: 12px; border-radius: 4px; background: var(--c); box-shadow: 0 0 12px var(--c); }
 .nav { display: flex; gap: 8px; } .nav span { font-size: 22px; line-height: 1; }
 .chips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .chips li { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(6, 13, 23, 0.6); line-height: 1.25; min-width: 0; }

@@ -1,9 +1,11 @@
 <script setup>
-// Radar de forme en 3D : toi maintenant, comparé à toi-même à un autre moment, avec le détail des valeurs dessous.
+// Radar de forme en 3D : toi maintenant, comparé à toi-même à un autre moment, avec le détail des valeurs dessous
+// (replié par défaut sur téléphone).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { day, fixed, num } from '../lib/format'
+import { day, dayCompact, fixed, num } from '../lib/format'
 import { radarScene } from '../scenes/radar'
 import CountUp from '../ui/CountUp.vue'
+import Icon from '../ui/Icon.vue'
 import InfoTip from '../ui/InfoTip.vue'
 import Segmented from '../ui/Segmented.vue'
 import TierIcon from '../ui/TierIcon.vue'
@@ -32,16 +34,23 @@ const gaps = computed(() => props.radar.axes.map((a, i) => {
   const d = Math.round((x - y) * 10 ** a.digits) / 10 ** a.digits
   return { text: d ? `${d > 0 ? '+' : '−'}${show(i, Math.abs(d))}` : '=', good: d === 0 ? null : (d > 0) !== !!a.lower }
 }))
-const when = computed(() => (compare.value === 'best' ? `ton record, le ${day(props.radar.best.date)}` : `le ${day(other.value.date)}`))
+/** Le moment comparé, dans la phrase « comparé … ». */
+const against = (date) => (compare.value === 'best' ? `à ton record du ${date(props.radar.best.date)}` : `au ${date(other.value.date)}`)
+
+const phone = window.matchMedia('(max-width: 860px)')
+const small = ref(phone.matches)
+const open = ref(false)
+const onSize = (e) => (small.value = e.matches)
 
 let scene = null
 onMounted(() => {
+  phone.addEventListener('change', onSize)
   scene = radarScene(stageEl.value, { count: props.radar.axes.length, accent: '#35d7ff', accent2: '#35f0b8' })
   scene.labels(labelEls.value)
   scene.setScores(now.value.scores, 1900)
   scene.setGhost(other.value.scores, COLORS[compare.value])
 })
-onBeforeUnmount(() => scene?.dispose())
+onBeforeUnmount(() => { phone.removeEventListener('change', onSize); scene?.dispose() })
 watch(now, (n) => scene?.setScores(n.scores))
 watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare.value]))
 </script>
@@ -77,9 +86,12 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
         <Segmented v-model="compare" :options="choices" label="Comparer le radar" />
       </div>
     </div>
-    <div class="table" :style="{ '--ghost': COLORS[compare] }">
-      <p class="small faint">Aujourd'hui, comparé à {{ when }}</p>
-      <ul>
+    <div class="table" :class="{ closed: small && !open }" :style="{ '--ghost': COLORS[compare] }">
+      <button v-if="small" type="button" class="fold small" :aria-expanded="open" aria-controls="radar-values" @click="open = !open">
+        <span class="ref">En chiffres, comparé {{ against(dayCompact) }}</span><Icon name="chevron" :size="18" />
+      </button>
+      <p v-else class="ref small faint">Aujourd'hui, comparé {{ against(day) }}</p>
+      <ul v-show="open || !small" id="radar-values">
         <li v-for="(a, i) in radar.axes" :key="a.key" :title="help(a)">
           <span class="muted">{{ a.label }}</span>
           <b class="num">{{ show(i, now.values[i]) }} <small>{{ a.unit }}</small></b>
@@ -114,7 +126,10 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
 .cmp i { display: inline-block; width: 18px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; box-shadow: 0 0 8px currentColor; }
 .table { padding: 12px 16px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(6, 13, 23, 0.72); }
 .table p { margin-bottom: 8px; }
-.table p::before { content: ''; display: inline-block; width: 14px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; background: var(--ghost); box-shadow: 0 0 8px var(--ghost); }
+.fold { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0; border: 0; background: none; color: var(--ink-2); text-align: left; }
+.fold svg { flex: none; transition: transform 0.25s; } .fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.table.closed { padding-top: 2px; padding-bottom: 2px; } .table:not(.closed) .fold { margin: -8px 0 6px; }
+.ref::before { content: ''; display: inline-block; width: 14px; height: 3px; border-radius: 3px; margin-right: 8px; vertical-align: middle; background: var(--ghost); box-shadow: 0 0 8px var(--ghost); }
 ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 18px; }
 li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; cursor: help; min-width: 0; }
 li > span:first-child { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

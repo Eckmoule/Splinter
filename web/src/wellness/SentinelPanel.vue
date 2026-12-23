@@ -1,106 +1,109 @@
 <script setup>
-// Sentinelle : cinq capteurs de nuit comparés à leur normale ; elle s'allume quand plusieurs s'écartent ensemble.
+// Sentinelle : surveille sept constantes et ne montre que ce qui se dégrade ; sinon, un voyant vert par constante.
 import { computed } from 'vue'
-import { day, dayShort, fixed, num, signed } from '../lib/format'
+import { dayShort, duration, fixed, num, plural, signed, uncap } from '../lib/format'
 import HudPanel from '../ui/HudPanel.vue'
 import InfoTip from '../ui/InfoTip.vue'
+import Spark from '../ui/Spark.vue'
 
-const props = defineProps({ sentinel: Object })
-const SHORT = { skin_temp_dev_c: 'température', respiration: 'respiration', spo2: 'oxygène', rhr: 'FC repos', hrv_night: 'HRV' }
-const show = (s, v) => (v == null ? '–' : s.digits ? fixed(v, s.digits) : num(v))
-const state = computed(() => {
-  const n = props.sentinel.today.count
-  if (n >= 3) return { tone: 'alert', title: `${n} capteurs s'écartent ensemble`, text: 'Ton corps envoie plusieurs signaux en même temps : souvent le début d’un rhume, une grosse fatigue, ou un effet de la chaleur ou de l’alcool. Lève le pied et surveille les prochaines nuits.' }
-  if (n === 2) return { tone: 'watch', title: 'Deux capteurs s’écartent ensemble', text: 'À surveiller : si ça dure, ton corps lutte peut-être contre quelque chose. Une nuit isolée n’est souvent rien.' }
-  return { tone: 'calm', title: 'Tout est calme', text: n === 1 ? 'Un seul capteur s’écarte de sa normale : rien d’inquiétant tant qu’il est seul.' : 'Tes cinq capteurs sont dans leur normale.' }
-})
-/** Petite courbe des 60 dernières nuits, avec la normale en pointillé. */
-function spark(s) {
-  const pts = s.spark
-  const values = pts.flatMap((p) => [p[1], p[2]]).filter((v) => v != null)
-  if (values.length < 2) return null
-  const [lo, hi] = [Math.min(...values), Math.max(...values)]
-  const y = (v) => 34 - ((v - lo) / (hi - lo || 1)) * 30
-  const x = (i) => (i / (pts.length - 1)) * 200
-  const path = (k) => {
-    let d = ''
-    let pen = false // un trou dans les mesures interrompt la ligne
-    pts.forEach((p, i) => {
-      if (p[k] == null) { pen = false; return }
-      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}`
-      pen = true
-    })
-    return d
-  }
-  return { value: path(1), normal: path(2) }
+const props = defineProps({ sentinel: Object, today: String })
+const LEVEL = { 1: 'à surveiller', 2: 'sérieux' }
+const NIGHTLY = ['respiration', 'skin_temp_dev_c', 'spo2'] // jugées sur la dernière nuit ; les autres sur 7 jours
+
+const show = (x, v) => (v == null ? '–' : x.key === 'sleep_s' ? duration(Math.abs(v)) : `${x.key === 'skin_temp_dev_c' ? signed(v, 1) : x.digits ? fixed(v, x.digits) : num(v)}${x.unit ? ` ${x.unit}` : ''}`)
+function period(a) {
+  if (a.since === props.today) return a.key === 'night' || NIGHTLY.includes(a.key) ? 'la nuit dernière' : "depuis aujourd'hui"
+  return `depuis le ${dayShort(a.since)}${a.days > 1 ? ` (${plural(a.days, 'jour')})` : ''}`
 }
-const sparks = computed(() => Object.fromEntries(props.sentinel.sensors.map((s) => [s.key, spark(s)])))
-const episodes = computed(() => props.sentinel.episodes.slice(0, 6))
-const tone = (s) => (s.flag ? 'flag' : (s.level ?? 0) >= 0.6 ? 'near' : '')
+/** Ce qui a déclenché l'alerte, en chiffres, ligne par ligne. */
+function facts(a) {
+  if (a.key === 'night') return a.sensors.map((x) => `${x.label}\u00a0: ${show(x, x.value)}, normale ${show(x, x.normal)}`)
+  if (a.key === 'sleep_s') return [`Il te manque ${duration(a.value)} sur les 7 dernières nuits, pour un besoin de ${duration(a.need)} par nuit.`]
+  return [`${show(a, a.value)} ${NIGHTLY.includes(a.key) ? 'la dernière nuit' : 'en moyenne sur 7 jours'}, ta normale\u00a0: ${show(a, a.normal)}.`]
+}
+function light(x) {
+  if (x.value == null) return { value: '–', note: 'pas de mesure' }
+  if (x.key === 'sleep_s') return { value: show(x, x.value), note: x.value > 0 ? 'de dette sur 7 nuits' : "d'avance sur 7 nuits" }
+  return { value: show(x, x.value), note: x.normal == null ? 'pas encore de normale' : `normale ${show(x, x.normal)}` }
+}
+
+const state = computed(() => {
+  const { level, alerts, last } = props.sentinel
+  if (level == null) return { tone: 'off', title: 'Pas de mesure récente', text: 'Aucune nuit reçue depuis deux jours. La sentinelle reprendra dès que ta montre aura synchronisé.' }
+  if (level === 2) {
+    return { tone: 'alert', title: alerts.length > 2 ? `${alerts.length} alertes en même temps` : 'Alerte sérieuse',
+      text: 'Allège ou repousse tes séances dures le temps que ça redescende. Si ça dure, ou si tu te sens mal, parles-en à un médecin.' }
+  }
+  if (level === 1) return { tone: 'mild', title: alerts.length > 1 ? `${alerts.length} signes à surveiller` : 'Un signe à surveiller', text: 'Pas de quoi t’arrêter, mais garde un œil dessus les prochains jours.' }
+  const names = last?.titles.slice(0, 2).map(uncap).join(' et ')
+  const same = last?.from.slice(0, 7) === last?.to.slice(0, 7) // le mois n’est alors écrit qu’une fois
+  return { tone: 'calm', title: 'Tout est stable', text: last ? `Dernière alerte ${last.from === last.to ? `le ${dayShort(last.to)}` : `du ${same ? Number(last.from.slice(8)) : dayShort(last.from)} au ${dayShort(last.to)}`} : ${names}.` : 'Aucune alerte depuis un an.' }
+})
+const stable = computed(() => props.sentinel.lights.filter((x) => x.state === 'ok'))
 </script>
 
 <template>
-  <HudPanel class="span-12" title="Sentinelle" subtitle="Cinq capteurs de ta montre, la nuit, comparés à leur normale des 30 nuits précédentes" :delay="60">
+  <HudPanel title="Sentinelle" subtitle="Elle surveille sept constantes et te prévient quand l'une se dégrade" :delay="60">
     <template #actions>
       <InfoTip label="Comment marche la sentinelle">
-        Un capteur « s'écarte » quand il dépasse nettement sa normale dans le mauvais sens : température cutanée +0,6 °C, respiration +1 par minute, oxygène −2 points, FC repos +4 bpm, HRV −15 % (ou plus de 2,5 fois sa variation habituelle).
-        Un capteur seul, c'est souvent une nuit agitée. Quand plusieurs s'écartent ensemble, c'est un signal à écouter.
-        <br><br><b>Un simple signal, pas un avis médical.</b>
+        HRV, FC repos et stress : la moyenne de tes 7 derniers jours est comparée à ta normale. Sommeil : ta dette sur 7 nuits, à surveiller dès 5 h, sérieuse dès 7 h. Respiration, température de peau et oxygène : chaque nuit est comparée à ta normale.<br><br>
+        Une nuit isolée ne compte pas : il faut que ça dure, ou que plusieurs capteurs s'écartent la même nuit. <b>Sérieux</b> : un gros écart, trois capteurs la même nuit, ou trois alertes en même temps.<br><br>
+        <b>Un simple signal, pas un avis médical.</b>
       </InfoTip>
     </template>
     <div class="status" :class="state.tone">
       <span class="light" aria-hidden="true" />
       <div><b>{{ state.title }}</b><p class="small muted">{{ state.text }}</p></div>
     </div>
-    <ul class="sensors">
-      <li v-for="s in sentinel.sensors" :key="s.key" :class="tone(s)">
-        <span class="label small muted">{{ s.label }}</span>
-        <b class="num">{{ show(s, s.value) }}<small>{{ s.unit }}</small></b>
-        <span class="small num" :class="s.flag ? 'down' : 'faint'">{{ s.normal != null ? `normale ${show(s, s.normal)} · ${s.dev ? signed(s.dev, s.digits) : '='}` : 'pas encore de normale' }}</span>
-        <svg v-if="sparks[s.key]" viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true">
-          <path :d="sparks[s.key].normal" class="normal" vector-effect="non-scaling-stroke" />
-          <path :d="sparks[s.key].value" class="value" vector-effect="non-scaling-stroke" />
-        </svg>
-        <small class="faint">{{ s.worse === 'up' ? 'inquiète quand il monte' : 'inquiète quand il baisse' }}</small>
+    <ul v-if="sentinel.alerts.length" class="alerts">
+      <li v-for="a in sentinel.alerts" :key="a.key" :class="{ serious: a.level === 2 }">
+        <div class="head"><h4>{{ a.title }}</h4><span class="tag small">{{ LEVEL[a.level] }}</span></div>
+        <p class="small muted">{{ period(a) }}</p>
+        <Spark v-if="a.spark" :points="a.spark" :low="a.low" :high="a.high" :height="48" color="var(--c)" />
+        <p class="num facts"><span v-for="f in facts(a)" :key="f">{{ f }}</span></p>
+        <p class="small muted">{{ a.text }}</p>
       </li>
     </ul>
-    <div class="history">
-      <h4 class="small muted">Les nuits où plusieurs capteurs se sont écartés ensemble, sur un an</h4>
-      <ul v-if="episodes.length">
-        <li v-for="e in episodes" :key="e.from" :class="{ strong: e.peak >= 3 }">
-          <b class="num">{{ e.from === e.to ? day(e.from) : `${dayShort(e.from)} → ${day(e.to)}` }}</b>
-          <span class="small muted">{{ e.sensors.map((k) => SHORT[k]).join(', ') }}</span>
-        </li>
-      </ul>
-      <p v-else class="small faint">Aucune sur les douze derniers mois.</p>
-      <p v-if="sentinel.episodes.length > episodes.length" class="small faint">Et {{ sentinel.episodes.length - episodes.length }} autre(s) plus ancienne(s).</p>
-    </div>
+    <p v-if="sentinel.alerts.length && stable.length" class="rest small muted">
+      <span>Le reste est stable :</span><span v-for="x in stable" :key="x.key"><i aria-hidden="true" />{{ x.label }}</span>
+    </p>
+    <ul v-if="!sentinel.alerts.length" class="lights">
+      <li v-for="x in sentinel.lights" :key="x.key" :class="x.state">
+        <i aria-hidden="true" /><span class="small muted">{{ x.label }}</span><b class="num">{{ light(x).value }}</b><small class="faint num">{{ light(x).note }}</small>
+      </li>
+    </ul>
   </HudPanel>
 </template>
 
 <style scoped>
-.status { --c: var(--mint); display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: color-mix(in srgb, var(--c) 8%, rgba(6, 13, 23, 0.7)); }
-.status.watch { --c: var(--orange); } .status.alert { --c: var(--bad); }
-.status b { font-size: 17px; font-weight: 500; color: var(--c); }
-.status p { margin: 2px 0 0; }
-.light { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent), 0 0 22px var(--c); animation: beat 2.4s ease-in-out infinite; }
-:global(.still) .light { animation: none; }
-@keyframes beat { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 10%, transparent), 0 0 30px var(--c); } }
-.sensors { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.sensors li { --c: var(--line); display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--c); background: rgba(6, 13, 23, 0.6); min-width: 0; }
-.sensors li.near { --c: color-mix(in srgb, var(--orange) 50%, transparent); }
-.sensors li.flag { --c: var(--bad); box-shadow: 0 0 22px -10px var(--bad); }
-.sensors b { font-size: 24px; font-weight: 500; } .sensors b small { font-size: 13px; color: var(--ink-3); margin-left: 4px; font-weight: 400; }
-.sensors svg { width: 100%; height: 38px; margin: 4px 0 2px; }
-.sensors .normal { fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 1; stroke-dasharray: 3 3; }
-.sensors .value { fill: none; stroke: var(--cyan); stroke-width: 1.6; filter: drop-shadow(0 0 4px var(--cyan)); }
-.sensors li.flag .value { stroke: var(--bad); filter: drop-shadow(0 0 4px var(--bad)); }
-.history { margin-top: 14px; }
-.history h4 { margin: 0 0 8px; font-weight: 400; }
-.history ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 18px; }
-.history li { display: flex; flex-direction: column; padding-left: 12px; border-left: 2px solid var(--orange); line-height: 1.3; }
-.history li.strong { border-left-color: var(--bad); }
-.history b { font-weight: 500; font-size: 14px; }
-@media (max-width: 1280px) { .sensors { grid-template-columns: repeat(3, minmax(0, 1fr)); } .history ul { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 860px) { .sensors { grid-template-columns: 1fr 1fr; } .history ul { grid-template-columns: 1fr; } }
+.status { --c: var(--ok); display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: color-mix(in srgb, var(--c) 8%, rgba(6, 13, 23, 0.7)); }
+.status.off { --c: var(--ink-3); } .status.mild { --c: var(--orange); } .status.alert { --c: var(--bad); }
+.status b { font-size: 19px; font-weight: 500; }
+.status p { margin-top: 2px; }
+.light { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent), 0 0 22px var(--c); }
+.status:is(.mild, .alert) .light { animation: pulse 1.8s ease-in-out infinite; }
+ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.alerts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.alerts li { --c: var(--orange); display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); border-left: 3px solid var(--c); background: rgba(6, 13, 23, 0.6); min-width: 0; }
+.alerts li.serious { --c: var(--bad); }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+h4 { margin: 0; font-size: 17px; font-weight: 500; }
+.facts span { display: block; }
+.tag { flex: none; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); }
+.rest { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.rest i { display: inline-block; margin-right: 7px; }
+.lights { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.lights li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 9px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(6, 13, 23, 0.6); }
+.lights b { grid-column: 2; font-size: 19px; font-weight: 500; line-height: 1.2; }
+.lights small { grid-column: 2; font-size: 12px; line-height: 1.3; }
+.lights .unknown i { background: var(--ink-3); box-shadow: none; }
+@media (max-width: 1500px) { .lights { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .lights { grid-template-columns: repeat(2, minmax(0, 1fr)); } .status { padding: 12px 14px; } }
+@media (max-width: 560px) {
+  .lights { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .lights li { grid-template-columns: auto minmax(0, 1fr) auto; padding: 7px 2px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .lights li:first-child { border-top: 0; }
+  .lights b { grid-area: 1 / 3 / 3 / 4; }
+}
 </style>

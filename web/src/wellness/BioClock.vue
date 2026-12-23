@@ -1,5 +1,5 @@
 <script setup>
-// Horloge biologique : tes nuits du coucher au lever sur deux mois, le décalage du week-end et la dette de sommeil.
+// Horloge du sommeil : tes nuits du coucher au lever sur deux mois, la dette de la semaine et la régularité de tes horaires.
 import { computed, ref } from 'vue'
 import { DAYS, MONTHS, day, duration, hour, num, toDate } from '../lib/format'
 import HudPanel from '../ui/HudPanel.vue'
@@ -44,19 +44,22 @@ const jetlag = computed(() => {
   return { value: a, text: a < 30 ? 'Tes nuits restent calées, même le week-end.' : a < 60 ? 'Un petit décalage horaire chaque lundi.' : 'Plus d’une heure : ton corps change de fuseau chaque week-end.', later: j > 0 }
 })
 const regular = computed(() => {
-  const r = props.clock.regularity_min
-  return r == null ? null : { value: r, text: r < 30 ? 'très régulier' : r < 60 ? 'assez régulier' : 'irrégulier' }
+  const { regular: now, regular_before: before } = props.clock
+  return now && ['bed', 'wake'].map((side) => ({
+    side, label: side === 'bed' ? 'Heure de coucher' : 'Heure de lever', value: now[side],
+    text: `${now[side] < 30 ? 'très régulière' : now[side] < 60 ? 'assez régulière' : 'irrégulière'}${before ? `, d'habitude ±\u00a0${before[side]}\u00a0min` : ''}`,
+  }))
 })
 const debt = computed(() => {
-  const c = props.clock
-  const bars = c.debt_by_night
-  const top = Math.max(3600, ...bars.map((b) => Math.abs(b[1])))
-  return { owed: c.debt_s, ahead: c.surplus_s, bars: bars.map(([date, gap]) => ({ date, gap, h: (Math.abs(gap) / top) * 50 })) }
+  const { debt_s: owed, debt_by_night: nights } = props.clock
+  const top = Math.max(3600, ...nights.map((b) => Math.abs(b[1] ?? 0)))
+  return { owed, tone: owed == null ? '' : owed >= 7 * 3600 ? 'down' : owed >= 5 * 3600 ? 'watch' : owed <= 0 ? 'up' : '',
+    bars: nights.map(([date, gap]) => ({ date, gap, h: (Math.abs(gap ?? 0) / top) * 50 })) }
 })
 </script>
 
 <template>
-  <HudPanel title="Horloge biologique" subtitle="Tes deux derniers mois de nuits, du coucher (en haut) au lever (en bas)" :delay="60">
+  <HudPanel title="Horloge du sommeil" subtitle="Tes deux derniers mois de nuits, du coucher (en haut) au lever (en bas)" :delay="60">
     <template #actions>
       <span class="key small"><i class="wk" />semaine</span><span class="key small"><i class="we" />week-end</span>
     </template>
@@ -81,20 +84,21 @@ const debt = computed(() => {
     <ul class="facts">
       <li v-if="clock.week"><span class="small muted">En semaine</span><b class="num">{{ hour(clock.week.bed) }} → {{ hour(clock.week.wake) }}</b><small class="faint">{{ duration(clock.week.sleep_s) }} de sommeil en moyenne</small></li>
       <li v-if="clock.weekend"><span class="small muted">Le week-end</span><b class="num">{{ hour(clock.weekend.bed) }} → {{ hour(clock.weekend.wake) }}</b><small class="faint">{{ duration(clock.weekend.sleep_s) }} de sommeil en moyenne</small></li>
-      <li v-if="jetlag"><span class="small muted">Décalage du week-end <InfoTip label="Le décalage du week-end">L'écart entre le milieu de tes nuits du week-end et celui de tes nuits de semaine (sur deux mois). On l'appelle aussi « jet lag social » : sous une heure, ton horloge interne suit sans peine.</InfoTip></span><b class="num" :class="jetlag.value >= 60 ? 'watch' : ''">{{ jetlag.value }} min</b><small class="faint">{{ jetlag.text }}</small></li>
-      <li v-if="regular"><span class="small muted">Régularité du coucher</span><b class="num" :class="regular.value >= 60 ? 'watch' : ''">± {{ regular.value }} min</b><small class="faint">{{ regular.text }}, sur 30 nuits</small></li>
+      <li v-for="r in regular ?? []" :key="r.side"><span class="small muted">{{ r.label }} <InfoTip v-if="r.side === 'bed'" label="La régularité">De combien tes heures de coucher (ou de lever) varient autour de leur moyenne, sur les {{ clock.regular_nights }} dernières nuits. Sous 30 min, ton horloge interne est calée ; au-delà d'une heure, elle a du mal à suivre.</InfoTip></span><b class="num" :class="r.value >= 60 ? 'watch' : ''">± {{ r.value }} min</b><small class="faint">{{ r.text }}</small></li>
+      <li v-if="jetlag" class="wide"><span class="small muted">Décalage du week-end <InfoTip label="Le décalage du week-end">L'écart entre le milieu de tes nuits du week-end et celui de tes nuits de semaine (sur deux mois). On l'appelle aussi « jet lag social » : sous une heure, ton horloge interne suit sans peine.</InfoTip></span><b class="num" :class="jetlag.value >= 60 ? 'watch' : ''">{{ jetlag.value }} min</b><small class="faint">{{ jetlag.text }}</small></li>
     </ul>
     <div class="debt">
       <div>
-        <span class="small muted">{{ debt.owed ? 'Dette de sommeil' : 'Avance de sommeil' }} sur {{ clock.debt_nights }} nuits
-          <InfoTip label="La dette de sommeil">Ton besoin est estimé depuis tes meilleures nuits des trois derniers mois (score de 80 et plus) : leur durée médiane, entre 7 et 9 h ({{ duration(clock.need_s) }} pour toi). Chaque nuit plus courte creuse la dette, chaque nuit plus longue la rembourse.</InfoTip></span>
-        <b class="num" :class="debt.owed >= 3 * 3600 ? 'down' : debt.owed ? 'watch' : 'up'">{{ duration(debt.owed || debt.ahead) }}</b>
-        <small class="faint">pour un besoin de {{ duration(clock.need_s) }} par nuit</small>
+        <span class="small muted">{{ debt.owed < 0 ? 'Avance' : 'Dette' }} de sommeil de la semaine
+          <InfoTip label="La dette de sommeil">Ton besoin est estimé depuis tes meilleures nuits des trois derniers mois (score de 80 et plus) : leur durée médiane, entre 7 et 9 h ({{ duration(clock.need_s) }} pour toi). Sur les 7 dernières nuits, chaque nuit plus courte creuse la dette, chaque nuit plus longue la rembourse.</InfoTip></span>
+        <b class="num" :class="debt.tone">{{ debt.owed == null ? '–' : duration(Math.abs(debt.owed)) }}</b>
+        <small class="faint">{{ debt.owed == null ? 'pas assez de nuits mesurées' : `pour un besoin de ${duration(clock.need_s)} par nuit` }}</small>
       </div>
-      <svg :viewBox="`0 0 ${debt.bars.length * 10} 100`" preserveAspectRatio="none" role="img" aria-label="Écart à ton besoin de sommeil, nuit par nuit">
-        <line x1="0" :x2="debt.bars.length * 10" y1="50" y2="50" class="zero" vector-effect="non-scaling-stroke" />
-        <rect v-for="(b, i) in debt.bars" :key="b.date" :x="i * 10 + 2" width="6" :y="b.gap >= 0 ? 50 - b.h : 50" :height="Math.max(0.8, b.h)" rx="1.5" :class="b.gap >= 0 ? 'plus' : 'minus'"><title>{{ day(b.date) }} : {{ b.gap >= 0 ? '+' : '−' }}{{ duration(Math.abs(b.gap)) }}</title></rect>
-      </svg>
+      <div class="bars" role="img" aria-label="Écart à ton besoin de sommeil, nuit par nuit">
+        <span v-for="b in debt.bars" :key="b.date" :title="b.gap == null ? `${day(b.date)} : pas de mesure` : `${day(b.date)} : ${b.gap >= 0 ? '+' : '−'}${duration(Math.abs(b.gap))}`">
+          <i v-if="b.gap != null" :class="b.gap >= 0 ? 'plus' : 'minus'" :style="{ height: `${Math.max(2, b.h)}%` }" /><small class="faint">{{ DAYS[toDate(b.date).getDay()].slice(0, 1).toUpperCase() }}</small>
+        </span>
+      </div>
     </div>
     </div>
     </div>
@@ -121,11 +125,12 @@ const debt = computed(() => {
 .read { margin: 6px 0 0; min-height: 1.4em; }
 .facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
 .facts li, .debt > div { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.facts .wide { grid-column: 1 / -1; }
 .facts b, .debt b { font-size: 19px; font-weight: 500; }
 .debt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.debt svg { width: 100%; height: 64px; display: block; }
-.zero { stroke: rgba(255, 255, 255, 0.3); }
-.plus { fill: var(--mint); } .minus { fill: var(--orange); }
+.debt > .bars { display: grid; grid-template-columns: repeat(7, 1fr); height: 92px; padding-bottom: 18px; background: linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)) 0 37px / 100% 1px no-repeat; }
+.bars span { position: relative; } .bars small { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; }
+.bars i { position: absolute; left: 24%; right: 24%; } .plus { bottom: 50%; border-radius: 4px 4px 0 0; background: var(--mint); } .minus { top: 50%; border-radius: 0 0 4px 4px; background: var(--orange); }
 @media (max-width: 1280px) { .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
 @media (max-width: 860px) { .chart svg { height: 210px; } .debt { grid-template-columns: 1fr; } }
 </style>

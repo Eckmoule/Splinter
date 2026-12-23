@@ -33,7 +33,7 @@ const letter = (iso) => DAYS[toDate(iso).getDay()].slice(0, 1).toUpperCase()
 strong { font-size: 40px; font-weight: 500; line-height: 1; }
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; min-height: 130px; flex: 1; }
 .bars > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; border-radius: 10px; background: linear-gradient(0deg, rgba(126, 203, 255, 0.07), transparent); padding-bottom: 4px; }
-i { width: 58%; border-radius: 7px 7px 3px 3px; background: linear-gradient(180deg, var(--gold), var(--orange) 60%, color-mix(in srgb, var(--orange) 30%, transparent)); box-shadow: 0 0 20px -4px var(--orange); transform-origin: bottom; animation: grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+i { width: 58%; max-width: 34px; border-radius: 7px 7px 3px 3px; background: linear-gradient(180deg, var(--gold), var(--orange) 60%, color-mix(in srgb, var(--orange) 30%, transparent)); box-shadow: 0 0 20px -4px var(--orange); transform-origin: bottom; animation: grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes grow { from { transform: scaleY(0); } }
 b { font-size: 13px; font-weight: 500; }
 .bars span { font-size: 13px; color: var(--ink-3); }

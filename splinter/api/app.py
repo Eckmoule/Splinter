@@ -87,11 +87,6 @@ def get_day(iso: str = Path(pattern=r"^\d{4}-\d{2}-\d{2}$")) -> Response:
     return page(f"journee-{iso}", lambda s: wellness.day(s, iso))
 
 
-@app.get("/api/paysage/{metric}")
-def get_landscape(metric: Literal["hr", "stress", "bb"]) -> Response:
-    return page(f"paysage-{metric}", lambda s: wellness.landscape(s, metric))
-
-
 @app.get("/api/sortie/{activity_id}")
 def get_run(activity_id: int) -> Response:
     if activity_id not in store.get().by_id:

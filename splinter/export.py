@@ -593,6 +593,9 @@ Les allures sont en min:s par km, les durées en h:mm:ss. Une cellule vide = don
 Les données couvrent du {first} au {last}.
 
 Fichiers :
+- `cockpit.md` : à lire en premier. L'état du moment, calculé par le dashboard : forme du jour, niveau,
+  phase d'entraînement, alertes santé, sommeil, objectifs et séances du plan
+- `guide_cockpit.md` : comment ces chiffres sont calculés (niveau, paliers, zones, seuils d'alerte)
 - `courses.csv` : une ligne par sortie ({len(runs)} sorties)
 - `tours.csv` : une ligne par tour enregistré par la montre, pour toutes les sorties ({n_laps} tours) :
   tours automatiques (en général chaque km), étapes des séances structurées (répétitions et

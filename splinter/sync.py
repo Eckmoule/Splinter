@@ -17,7 +17,7 @@ from datetime import date
 
 from garminconnect import GarminConnectAuthenticationError
 
-from splinter import activities, export, fit_analysis, health, intraday, mobile, performance, tracks, weather
+from splinter import activities, brief, export, fit_analysis, health, intraday, mobile, performance, tracks, weather
 from splinter.config import DB_PATH
 from splinter.garmin_client import connect, open_db
 from splinter.sync_state import AlreadyRunning, sync_run
@@ -83,6 +83,11 @@ def _sync(args) -> None:
         export.export()
     if not args.no_dashboard:
         _sync_dashboard(api, since)
+    if not args.no_export:  # en dernier : le résumé reprend les calculs du dashboard
+        try:
+            brief.write()
+        except Exception as e:  # noqa: BLE001 - la synchro elle-même a réussi
+            print(f"Résumé du dashboard : échec ({type(e).__name__} : {e})")
 
 
 def _sync_dashboard(api, since: date) -> None:

@@ -1,5 +1,5 @@
 <script setup>
-// Toutes tes constantes, du premier jour à aujourd'hui : choisis-en une, sa courbe et son calendrier s'affichent.
+// La vue long terme : toutes tes constantes, du premier jour à aujourd'hui : choisis-en une, sa courbe et son calendrier s'affichent.
 import { computed, ref } from 'vue'
 import { C, alpha, base, bubble, glow, row, timeAxis, tooltip, yAxis } from '../lib/charts'
 import { css, ramp } from '../lib/colors'
@@ -17,7 +17,7 @@ const METRICS = [
   { key: 'score', label: 'Score de sommeil', short: 'Score sommeil', icon: 'star', color: C.violet, better: 'up', unit: '/100', from: (s) => s.sleep_score, text: 'Note de Garmin : durée, phases, réveils et récupération.' },
   { key: 'hrv', label: 'HRV nocturne', icon: 'zap', color: '#7c8bff', better: 'up', unit: 'ms', from: (s) => s.hrv_night, text: 'Variabilité cardiaque pendant la nuit. Haute : ton système nerveux est disponible.' },
   { key: 'rhr', label: 'FC de repos', icon: 'coeur', color: C.rose, better: 'down', unit: 'bpm', from: (s) => s.rhr, text: 'Elle baisse avec la forme, et monte avec la fatigue, la chaleur ou un virus.' },
-  { key: 'stress', label: 'Stress', icon: 'motion', color: C.orange, better: 'down', unit: '/100', from: (s) => s.stress_avg, text: "Moyenne de la journée, déduite des variations de ton cœur. L'effort n'est pas compté." },
+  { key: 'stress', label: 'Stress', icon: 'motion', color: C.orange, better: 'down', unit: '/100', partial: true, from: (s) => s.stress_avg, text: "Moyenne de la journée, déduite des variations de ton cœur. L'effort n'est pas compté." },
   { key: 'bb', label: 'Énergie au réveil', short: 'Énergie', icon: 'eclair', color: C.mint, better: 'up', unit: '%', from: (s) => s.bb_wake, text: 'Body Battery au lever : ce que la nuit a rechargé.' },
   { key: 'steps', label: 'Pas', icon: 'pas', color: C.cyan, better: 'up', partial: true, from: (s) => s.steps, text: 'Tous les pas de la journée, courses comprises.' },
   { key: 'kcal', label: 'Calories actives', short: 'Calories', icon: 'feu', color: C.gold, better: 'up', unit: 'kcal', partial: true, from: (s) => s.active_kcal, text: "Dépensées en bougeant, en plus du métabolisme de base." },
