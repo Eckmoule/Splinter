@@ -9,7 +9,16 @@ export function refreshAll() {
   dataVersion.value++
 }
 
+/** Copie en lecture seule publiée pour le téléphone (splinter.mobile) : date de la copie, sinon null. */
+export const snapshot = document.querySelector('meta[name="splinter-snapshot"]')?.content || null
+
 export async function request(path, options = {}) {
+  if (snapshot) {
+    if (options.method && options.method !== 'GET') throw Object.assign(new Error('Version en lecture seule : fais-le sur le PC'), { status: 405 })
+    const res = await fetch(`/api/${path}.json`).catch(() => { throw new Error('Pas de connexion') })
+    if (!res.ok) throw Object.assign(new Error(res.status === 404 ? 'absent de la copie' : `HTTP ${res.status}`), { status: res.status })
+    return res.json()
+  }
   const res = await fetch(`/api/${path}`, {
     ...options,
     headers: options.body ? { 'Content-Type': 'application/json' } : undefined,

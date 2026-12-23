@@ -8,6 +8,7 @@ Usage (depuis le dossier Splinter) :
     python -m splinter.sync --no-export   # sans régénérer l'export pour Claude
     python -m splinter.sync --no-dashboard   # sans les données propres au dashboard (tracés, courbes 24 h, scores)
     python -m splinter.sync --since 2024-01-01   # début de l'historique santé
+    python -m splinter.sync --no-mobile   # sans republier la copie pour le téléphone (voir splinter.mobile)
 """
 
 import argparse
@@ -16,7 +17,7 @@ from datetime import date
 
 from garminconnect import GarminConnectAuthenticationError
 
-from splinter import activities, export, fit_analysis, health, intraday, performance, tracks, weather
+from splinter import activities, export, fit_analysis, health, intraday, mobile, performance, tracks, weather
 from splinter.config import DB_PATH
 from splinter.garmin_client import connect, open_db
 from splinter.sync_state import AlreadyRunning, sync_run
@@ -36,6 +37,7 @@ def main() -> None:
     parser.add_argument("--no-export", action="store_true", help="ne pas régénérer l'export pour Claude")
     parser.add_argument("--no-dashboard", action="store_true",
                         help="ne pas mettre à jour les données propres au dashboard")
+    parser.add_argument("--no-mobile", action="store_true", help="ne pas republier la copie pour le téléphone")
     parser.add_argument("--since", type=date.fromisoformat, help="début de l'historique santé (AAAA-MM-JJ)")
     args = parser.parse_args()
 
@@ -45,6 +47,9 @@ def main() -> None:
             _sync(args)
     except AlreadyRunning as e:
         sys.exit(str(e))
+    # après la synchro (réussie) : la copie affiche sa date ; une erreur de publication ne la compte pas en échec
+    if not args.no_mobile:
+        mobile.publish()
 
 
 def _sync(args) -> None:

@@ -2,7 +2,7 @@
 // Fraîcheur des données et bouton de mise à jour (récupération Garmin et export Drive).
 // Pendant une synchro, l'état est relu toutes les 3 s ; à la fin, les pages se rechargent.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { refreshAll, request } from '../lib/api'
+import { refreshAll, request, snapshot } from '../lib/api'
 import { when } from '../lib/format'
 import Icon from '../ui/Icon.vue'
 
@@ -35,7 +35,7 @@ async function start() {
   clearTimeout(timer)
   timer = setTimeout(refresh, 3000)
 }
-onMounted(refresh)
+onMounted(() => (snapshot ? request('sync').then((s) => (status.value = s)).catch(() => {}) : refresh()))
 onBeforeUnmount(() => clearTimeout(timer))
 
 const failed = computed(() => status.value && !status.value.running && status.value.ok === false)
@@ -48,12 +48,13 @@ const detail = computed(() => {
 </script>
 
 <template>
-  <div class="sync" :title="error || detail">
+  <div class="sync" :title="snapshot ? `Copie en lecture seule, mise à jour après chaque synchro du PC\n${detail}` : error || detail">
     <span class="state" aria-live="polite">
       <i :class="error || failed ? 'ko' : status?.running ? 'run' : 'ok'" />
-      <span class="txt">{{ lost ? 'Splinter ne répond plus' : status?.running ? 'Mise à jour…' : error || failed ? 'Échec de la mise à jour' : `Données ${when(status?.last_ok)}` }}</span>
+      <span v-if="snapshot" class="txt keep">Copie {{ when(snapshot) }}</span>
+      <span v-else class="txt">{{ lost ? 'Splinter ne répond plus' : status?.running ? 'Mise à jour…' : error || failed ? 'Échec de la mise à jour' : `Données ${when(status?.last_ok)}` }}</span>
     </span>
-    <button type="button" class="btn round" :disabled="status?.running" aria-label="Mettre à jour les données" title="Mettre à jour" @click="start"><Icon name="refresh" :size="18" :class="{ turning: status?.running }" /></button>
+    <button v-if="!snapshot" type="button" class="btn round" :disabled="status?.running" aria-label="Mettre à jour les données" title="Mettre à jour" @click="start"><Icon name="refresh" :size="18" :class="{ turning: status?.running }" /></button>
   </div>
 </template>
 
@@ -64,5 +65,5 @@ i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shad
 i.run { background: var(--warn); box-shadow: 0 0 10px var(--warn); animation: pulse 1s infinite; }
 i.ko { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 .turning { animation: spin 1s linear infinite; }
-@media (max-width: 860px) { .txt { display: none; } }
+@media (max-width: 860px) { .txt:not(.keep) { display: none; } .keep { font-size: 13px; } }
 </style>

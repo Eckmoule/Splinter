@@ -1,6 +1,7 @@
 <script setup>
 // Coquille : fond animé, navigation, en-tête, page courante.
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { snapshot } from './lib/api'
 import { DAYS, MONTHS_LONG, cap } from './lib/format'
 import { still, toggleMotion } from './lib/motion'
 import { current, param, preload } from './lib/router'
@@ -22,7 +23,7 @@ watch(current, (p) => {
   document.documentElement.style.setProperty('--accent-2', p.accent2)
 }, { immediate: true })
 watch(() => current.value.name, () => window.scrollTo({ top: 0 }))
-const local = ['localhost', '127.0.0.1'].includes(location.hostname)
+const local = !snapshot && ['localhost', '127.0.0.1'].includes(location.hostname)
 </script>
 
 <template>

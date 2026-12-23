@@ -26,6 +26,7 @@ Sport/
 │       ├── nightly.py        # synchro automatique (tâche planifiée)
 │       ├── dashboard.py      # lance le dashboard (compile web/ au besoin)
 │       ├── server.py         # serveur local, ouvert au réseau local si le téléphone est autorisé
+│       ├── mobile.py         # copie en lecture seule publiée sur Cloudflare (consultation hors de chez soi)
 │       ├── windows.py        # fenêtre dédiée, icône du bureau, démarrage avec la session, pare-feu
 │       └── api/              # API locale FastAPI : un module par page du dashboard
 └── Data/              # données et infos sensibles, hors git
@@ -34,6 +35,8 @@ Sport/
     ├── plan/              # plan d'entraînement et fiches de renfo (déposés à la main), suivi des séances
     ├── fit/               # fichiers .fit d'origine
     ├── logs/              # journaux de la synchro et du dashboard
+    ├── mobile.json        # nom du Worker Cloudflare de la copie pour le téléphone (facultatif)
+    ├── mobile/            # dernière copie fabriquée et sa configuration de publication
     ├── SplinterDrive/     # export pour Claude, synchronisé par Google Drive
     └── garmin_tokens/     # jetons de connexion Garmin
 ```
@@ -221,6 +224,25 @@ le PC est allumé.
 ```
 netsh advfirewall firewall delete rule name="Splinter (dashboard)"
 ```
+
+### Hors de chez soi (copie en ligne)
+
+Après chaque synchro réussie, `splinter.mobile` fabrique une copie en lecture seule du dashboard (l'interface
+plus toutes les réponses de l'API figées en fichiers JSON) et la publie sur un Worker Cloudflare (fichiers
+statiques, offre gratuite ; seuls les fichiers modifiés sont renvoyés). Sur la copie, l'en-tête affiche sa
+date et les modifications (plan, courses) sont refusées.
+
+La copie contient toutes les données : **le Worker doit être protégé par Cloudflare Access** avant la
+première publication (Worker → Domains → Cloudflare Access, portée *All traffic*, accès limité au compte).
+Mise en place, une fois :
+
+1. Node.js 22.19 ou plus, puis `npx wrangler@4 login` (dans un dossier sans `package.json`, sinon wrangler
+   propose de configurer le projet).
+2. Créer le Worker et activer Access sur toute son adresse `*.workers.dev`.
+3. Écrire son nom dans `Data/mobile.json` : `{"project": "<nom du Worker>"}`. Sans ce fichier, rien n'est publié.
+4. `python -m splinter.mobile` publie tout de suite ; ensuite, chaque synchro republie
+   (`python -m splinter.sync --no-mobile` pour s'en passer, `python -m splinter.mobile --no-deploy` pour
+   seulement fabriquer la copie dans `Data/mobile/site`).
 
 ### Fonds de carte
 
