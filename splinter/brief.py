@@ -193,6 +193,10 @@ def text(s) -> str:
     return "\n".join([*head, *_form(c), *_health(wellness.build(s)), *_running(c), *plan]).rstrip() + "\n"
 
 
+def _join(words: list[str]) -> str:
+    return " et ".join([", ".join(words[:-1]), words[-1]]) if len(words) > 1 else "".join(words)
+
+
 def guide(s) -> str:
     """Mode d'emploi du dashboard. Seuils, poids et paliers viennent du code : le guide suit s'ils changent."""
     from splinter.api import body, form
@@ -210,8 +214,9 @@ def guide(s) -> str:
            "## Le niveau (0 à 200)", "",
            f"Il mesure le chemin vers l'objectif long terme{' : ' + h['goal_label'] if h.get('goal_label') else ''}.", "",
            f"- Huit critères. Sur chacun, 0 = le plus bas niveau de l'historique (5 % des semaines les plus faibles), {h['top']} = la valeur visée.",
-           "- Le calcul est linéaire entre les deux, jamais négatif, et peut dépasser le maximum.",
-           "- Niveau = moyenne pondérée des huit notes. L'entraînement (endurance, volume, dénivelé) pèse le plus.",
+           "- Le calcul est linéaire entre les deux et jamais négatif. Une note peut dépasser le maximum, sauf "
+           f"{_join([a['label'] for a in h['axes'] if a.get('capped')])}, plafonnés à {h['top']} : ils disent l'état du moment et ne remplacent pas l'entraînement.",
+           f"- Niveau = moyenne pondérée des huit notes. L'entraînement (endurance, volume, dénivelé) compte pour {pct(sum(a['weight'] for a in h['axes'][:3]))}.",
            "- L'échelle est figée : un même niveau garde la même valeur dans le temps.",
            "- Il bouge lentement (moyennes de 4 à 8 semaines) et redescend pendant une coupure : c'est normal, surtout après une course.", "",
            "Le calcul du jour :", "",
@@ -224,7 +229,7 @@ def guide(s) -> str:
            "Dépasser 100 y veut dire « mieux que tes meilleures semaines ». Ne pas confondre avec le niveau.", "",
            "## Les paliers", "",
            "Un personnage de la mythologie grecque tous les 10 points. Le **palier du jour** suit le niveau actuel, il peut redescendre. "
-           "Le **palier du record** est celui du meilleur niveau jamais atteint, il n'est jamais perdu.", "",
+           "Le **palier du record** est celui du meilleur niveau jamais atteint, il n'est jamais perdu, sauf si la règle de calcul change : tout l'historique est alors recalculé.", "",
            *_table(["niveau", "palier", "famille", "devise", "qui est-ce", "atteint le"],
                    [[x["level"], x["name"] + (" (aujourd'hui)" if k == t["today"] else ""), families[x["group"]], x["text"], x["who"],
                      x.get("reached") or "pas encore"] for k, x in enumerate(t["all"])]), "",

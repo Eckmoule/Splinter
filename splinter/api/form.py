@@ -7,7 +7,8 @@ l'historique est assez long : le passé ne bouge plus, et battre ses records fai
 Le niveau, lui, mesure le chemin vers un objectif long terme : sur chaque axe, 0 = le même plus bas niveau,
 200 = la valeur visée (réglage scale.goal, voir splinter.api.settings ; sans objectif enregistré, 200 = deux fois
 l'écart entre ses pires et ses meilleures semaines). Le niveau est la moyenne pondérée des huit axes, l'entraînement
-(endurance, volume, dénivelé) comptant pour 60 %. Linéaire et sans plafond ; un palier tous les 10 points.
+(endurance, volume, dénivelé) comptant pour 68 %. Linéaire ; un palier tous les 10 points. Seules les notes de FC repos,
+HRV et sommeil plafonnent à 200 : elles disent l'état du moment, une nuit parfaite ne remplace pas l'entraînement.
 """
 
 import statistics
@@ -30,24 +31,27 @@ LEVEL_TOP = 200            # niveau de l'objectif long terme
 
 # span : largeur minimale entre 0 et 100, pour que les axes à plage étroite ne s'affolent pas
 # weight : poids dans le niveau (total 1)
+# capped : la note vers l'objectif s'arrête à LEVEL_TOP (critères de récupération)
 AXES = [
-    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0, "span": 15, "weight": 0.2,
+    {"key": "fond", "label": "Endurance", "unit": "", "digits": 0, "span": 15, "weight": 0.24,
      "help": "Charge de fond : moyenne sur 42 jours de l'effort de tes séances, calculé depuis la FC."},
-    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0, "span": 10, "weight": 0.2,
+    {"key": "volume", "label": "Volume", "unit": "km/sem", "digits": 0, "span": 10, "weight": 0.22,
      "help": "Kilomètres par semaine, moyenne sur 6 semaines."},
-    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0, "span": 150, "weight": 0.2,
+    {"key": "grimpe", "label": "Dénivelé", "unit": "m/sem", "digits": 0, "span": 150, "weight": 0.22,
      "help": "Dénivelé positif par semaine, moyenne sur 6 semaines."},
     {"key": "vo2", "label": "VO2max", "unit": "", "digits": 1, "span": 3, "weight": 0.1,
      "help": "Estimation Garmin, moyenne sur 4 semaines."},
     {"key": "moteur", "label": "Rendement", "unit": "m/batt.", "digits": 2, "span": 0.08, "weight": 0.1,
      "help": "Mètres parcourus à chaque battement de cœur sur le plat, médiane sur 8 semaines."},
-    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True, "span": 5, "weight": 0.07,
+    {"key": "coeur", "label": "FC repos", "unit": "bpm", "digits": 0, "lower": True, "span": 5, "weight": 0.04, "capped": True,
      "help": "Fréquence cardiaque au repos, moyenne sur 4 semaines. Plus elle est basse, plus le score monte."},
-    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0, "span": 10, "weight": 0.07,
+    {"key": "hrv", "label": "HRV", "unit": "ms", "digits": 0, "span": 10, "weight": 0.04, "capped": True,
      "help": "Variabilité cardiaque nocturne, moyenne sur 4 semaines. Elle monte avec la récupération."},
-    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0, "span": 10, "weight": 0.06,
+    {"key": "sommeil", "label": "Sommeil", "unit": "/100", "digits": 0, "span": 10, "weight": 0.04, "capped": True,
      "help": "Score de sommeil, moyenne sur 4 semaines."},
 ]
+
+CAPPED = {a["key"] for a in AXES if a.get("capped")}
 
 
 def _axis_values(s: Store, d: date, engine: list[tuple[str, float]]) -> dict[str, float | None]:
@@ -134,11 +138,13 @@ def goal(s: Store, bounds: dict[str, tuple[float, float]]) -> dict:
 
 
 def goal_score(bounds: dict[str, tuple[float, float]], targets: dict[str, float], key: str, v: float | None) -> float:
-    """Score d'un axe vers l'objectif : 0 au plus bas niveau, 200 à la valeur visée, sans plafond."""
+    """Score d'un axe vers l'objectif : 0 au plus bas niveau, 200 à la valeur visée. Au-delà, seuls les
+    critères de récupération (CAPPED) plafonnent."""
     if v is None or key not in bounds or key not in targets:
         return 0.0
     worst = bounds[key][0]
-    return max(0.0, LEVEL_TOP * (v - worst) / (targets[key] - worst))
+    out = max(0.0, LEVEL_TOP * (v - worst) / (targets[key] - worst))
+    return min(out, LEVEL_TOP) if key in CAPPED else out
 
 
 def radar_history(s: Store) -> dict:

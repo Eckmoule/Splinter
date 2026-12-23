@@ -24,6 +24,8 @@ const choices = computed(() => [
 ])
 const other = computed(() => (compare.value === 'best' ? props.radar.best : props.radar.marks[compare.value]))
 const now = computed(() => props.radar.marks.now)
+const weights = computed(() => props.radar.axes.map((a) => `${a.label} ${Math.round(100 * a.weight)} %`).join(', '))
+const capped = computed(() => props.radar.axes.filter((a) => a.capped).map((a) => a.label).join(', ').replace(/, ([^,]+)$/, ' et $1'))
 const show = (i, v) => (props.radar.axes[i].digits ? fixed(v, props.radar.axes[i].digits) : num(v))
 const unit = (a) => (a.unit && !a.unit.startsWith('/') ? ` ${a.unit}` : '')
 const help = (a, i) => `${a.help}${i != null && now.value.scores[i] > 100 ? ` Note sur l'axe : ${num(now.value.scores[i])}, au-dessus de tes meilleures semaines.` : ''}${a.zero != null ? ` Radar : 0 = ${num(a.zero, a.digits)}, 100 = ${num(a.hundred, a.digits)}${unit(a)}.` : ''}${i != null && a.goal != null ? ` Vers ton objectif : ${num(now.value.goal_scores[i])} sur ${props.radar.top} (objectif : ${num(a.goal, a.digits)}${unit(a)}, poids ${Math.round(100 * a.weight)} %).` : ''}`
@@ -67,7 +69,7 @@ watch([compare, other], () => scene?.setGhost(other.value.scores, COLORS[compare
       </div>
       <div class="level">
         <span class="eyebrow">Niveau <InfoTip label="Comment est calculé le niveau">
-          Ton niveau mesure le chemin vers ton objectif long terme. Sur chaque axe, <b>0</b> = le niveau de tes 5 % de semaines les plus faibles et <b>{{ radar.top }}</b> = l'objectif<template v-if="radar.goal_label"> ({{ radar.goal_label }})</template>. Le niveau est leur moyenne pondérée : endurance, volume et dénivelé 20 % chacun, VO2max et rendement 10 %, FC repos et HRV 7 %, sommeil 6 %. Linéaire, sans plafond, un palier tous les 10 points.<br><br>
+          Ton niveau mesure le chemin vers ton objectif long terme. Sur chaque axe, <b>0</b> = le niveau de tes 5 % de semaines les plus faibles et <b>{{ radar.top }}</b> = l'objectif<template v-if="radar.goal_label"> ({{ radar.goal_label }})</template>. Le niveau est leur moyenne pondérée : {{ weights }}. Linéaire, un palier tous les 10 points. Les notes de {{ capped }} s'arrêtent à {{ radar.top }} : elles disent ton état du moment et ne remplacent pas l'entraînement.<br><br>
           Le radar, lui, te compare à toi-même : 100 = tes 5 % de meilleures semaines<template v-if="radar.frozen_on"> (échelle figée le {{ day(radar.frozen_on) }} : le passé ne bouge plus)</template>.<br><br>
           Endurance : charge de fond sur 42 jours. Volume et dénivelé : moyenne par semaine sur 6 semaines. VO2max, FC repos, HRV et sommeil : moyennes sur 4 semaines. Rendement : médiane sur 8 semaines. Survole un axe pour son échelle.
         </InfoTip></span>

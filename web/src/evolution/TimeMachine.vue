@@ -11,6 +11,7 @@ import TierIcon from '../ui/TierIcon.vue'
 
 const props = defineProps({ radar: Object, races: Array })
 const slices = computed(() => props.radar.slices)
+const training = computed(() => Math.round(100 * props.radar.axes.slice(0, 3).reduce((sum, a) => sum + a.weight, 0)))
 const N = computed(() => slices.value.length)
 const first = computed(() => slices.value[0].date)
 const span = computed(() => Math.max(1, daysBetween(first.value, slices.value.at(-1).date)))
@@ -127,7 +128,7 @@ function onKey(e) {
     </div>
 
     <div class="head">
-      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine : sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée). Plus le volume enfle, plus ton profil est complet. Le niveau mesure le chemin vers ton objectif long terme, à {{ radar.top }} : moyenne pondérée des huit axes, l'entraînement (endurance, volume, dénivelé) comptant pour 60 %.</InfoTip></span>
+      <span class="eyebrow">Ton niveau <InfoTip label="Principe">Chaque tranche du cristal est ton radar d'une semaine : sur chaque axe, 0 = le niveau de tes 5 % de semaines les plus faibles et 100 = celui de tes 5 % de meilleures semaines (échelle figée). Plus le volume enfle, plus ton profil est complet. Le niveau mesure le chemin vers ton objectif long terme, à {{ radar.top }} : moyenne pondérée des huit axes, l'entraînement (endurance, volume, dénivelé) comptant pour {{ training }} %.</InfoTip></span>
       <strong class="grad num">{{ num(here.level) }}</strong>
       <p><b>{{ day(here.date) }}</b></p>
       <p v-if="hereTier" class="tierline" :style="{ '--c': hereTier.color }"><TierIcon :tier="hereTier" :size="30" /><b>{{ hereTier.name }}</b></p>

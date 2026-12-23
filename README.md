@@ -190,8 +190,9 @@ terminées dans le lanceur sont enregistrées dans `Data/plan/suivi.json`.
 - **Niveau** : le chemin vers un objectif long terme. Sur chaque axe, 0 = le même plus bas niveau,
   200 = la valeur visée, enregistrée dans `scale.goal` (`{"label", "axes": {"fond", "volume", "grimpe",
   "vo2", "moteur", "coeur", "hrv", "sommeil"}}`) ; sans objectif, 200 = deux fois l'écart entre mes pires et
-  mes meilleures semaines. Moyenne pondérée : endurance, volume et dénivelé 20 % chacun, VO2max et rendement
-  10 %, FC repos et HRV 7 %, sommeil 6 %. Linéaire, sans plafond, un palier tous les 10 points.
+  mes meilleures semaines. Moyenne pondérée : endurance 24 %, volume et dénivelé 22 % chacun, VO2max et
+  rendement 10 %, FC repos, HRV et sommeil 4 %. Linéaire, un palier tous les 10 points. Les notes de FC repos,
+  HRV et sommeil plafonnent à 200, les autres peuvent dépasser. Changer un poids recalcule tout l'historique.
 - **Zones de fraîcheur** : sous −30 surcharge, −30 à −10 construction, −10 à 0 entretien, 0 à +10 prêt à
   courir, +10 à +15 repos, au-delà désentraînement.
 - **Même parcours** : sorties dont le tracé, rééchantillonné, reste en moyenne à moins de 120 m de celui de
