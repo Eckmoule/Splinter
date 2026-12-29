@@ -28,6 +28,7 @@ Sport/
 │       ├── dashboard.py      # lance le dashboard (compile web/ au besoin)
 │       ├── server.py         # serveur local, ouvert au réseau local si le téléphone est autorisé
 │       ├── mobile.py         # copie en lecture seule publiée sur Cloudflare (consultation hors de chez soi)
+│       ├── watch.py          # séances du plan envoyées sur la montre (Garmin Connect)
 │       ├── windows.py        # fenêtre dédiée, icône du bureau, démarrage avec la session, pare-feu
 │       └── api/              # API locale FastAPI : un module par page du dashboard
 └── Data/              # données et infos sensibles, hors git
@@ -268,6 +269,18 @@ la zone affichée, jamais les tracés. Sans Internet, seul le fond de carte disp
 
 Lancer le dashboard avec `--no-browser`, puis `npm run dev` dans `web/` (http://localhost:5173) pour le
 rechargement à chaud.
+
+## Séances sur la montre
+
+`splinter.watch` envoie une séance du plan dans Garmin Connect, avec ses répétitions, et la pose au calendrier à sa
+date ; la montre la reçoit à sa prochaine synchro. C'est la seule partie de Splinter qui écrit dans Garmin
+Connect, et seulement à la demande. Le découpage des séances est dans `Data/plan/montre.json` (format en tête
+de `splinter/watch.py`).
+
+```
+.\.venv\Scripts\python -m splinter.watch s2-mer          # affiche le découpage, n'envoie rien
+.\.venv\Scripts\python -m splinter.watch s2-mer --send   # crée ou met à jour la séance
+```
 
 ## Synchro automatique
 
